@@ -22,6 +22,7 @@ RAIZ = Path(__file__).resolve().parents[2]
 SALIDA = RAIZ / "public/models/maniqui.glb"
 REVISION = RAIZ / "privado/salida/revision"
 TOLERANCIA_CM = 1.5
+RELIEVE_PECHO = 0.7  # 0 deja los pectorales como están; 1 quita todo su relieve
 LADOS = (("l", "izq", 1), ("r", "der", -1))
 
 # Cuerpos de partida que se prueban; gana el que necesita menos correcciones.
@@ -34,7 +35,10 @@ def mejor_cuerpo(objetivo):
         cuerpo = Cuerpo({"gender": 1.0, "muscle": musculo, "weight": peso})
         candidatos.append((ajustar(cuerpo, objetivo, iteraciones=4)[-1], len(candidatos), cuerpo))
     cuerpo = min(candidatos)[-1]
-    return cuerpo, *ajustar(cuerpo, objetivo)[:2]
+    # Alisar resta algo de contorno: se pide de más en la segunda vuelta para compensarlo.
+    alisado = alisar(cuerpo, ajustar(cuerpo, objetivo)[0])
+    pecho = 2 * objetivo["pecho"] - cuerpo.medir(alisado)["pecho"]
+    return cuerpo, alisar(cuerpo, ajustar(cuerpo, objetivo | {"pecho": pecho})[0])
 
 
 def alisar(cuerpo, v):
@@ -52,6 +56,21 @@ def alisar(cuerpo, v):
     pezones = v[cuerpo.grupos["nipple"]]
     for lado in (1, -1):
         v = allanar(cuerpo, v, pezones[pezones[:, 0] * lado > 0].mean(0))
+    return rebajar_pectorales(cuerpo, v, pezones[:, 2].mean())
+
+
+def rebajar_pectorales(cuerpo, v, altura):
+    """Acerca el pecho a una superficie sin relieve, para que no parezca abultado."""
+    brazos = cuerpo.peso(HUESOS_BRAZO, "L") + cuerpo.peso(HUESOS_BRAZO, "R") > 0.5
+    delante = cuerpo.de_cuerpo & ~brazos & (v[:, 1] < cuerpo.articulacion(v, "l-shoulder")[1])
+    x, z = v[:, 0] / 0.17, (v[:, 2] - altura) / 0.14
+    distancia = np.hypot(x, z)
+    base = np.stack([x**i * z**j for i in (0, 2, 4) for j in range(4)], axis=1)
+    zona = delante & (distancia < 1)
+    coeficientes = np.linalg.lstsq(base[zona], v[zona, 1], rcond=None)[0]
+    t = np.clip(1.6 * (1 - distancia), 0, 1) * zona
+    v = v.copy()
+    v[:, 1] += RELIEVE_PECHO * t * t * (3 - 2 * t) * (base @ coeficientes - v[:, 1])
     return v
 
 
@@ -275,8 +294,7 @@ def poner_anclas(cuerpo, v):
 def main():
     medidas = json.loads((RAIZ / "privado/medidas.json").read_text(encoding="utf-8"))
     activar_mpfb()
-    cuerpo, v, _ = mejor_cuerpo({nombre: cm / 100 for nombre, cm in medidas.items()})
-    v = alisar(cuerpo, v)
+    cuerpo, v = mejor_cuerpo({nombre: cm / 100 for nombre, cm in medidas.items()})
     finales = cuerpo.medir(v)
     informe = {k: {"pedida": medidas[k], "modelo": round(float(finales[k]) * 100, 1)} for k in medidas}
 
