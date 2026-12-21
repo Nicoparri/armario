@@ -1,0 +1,114 @@
+# Armario digital: especificación de la versión 1
+
+Estado: **borrador pendiente de aprobación** · 21 de diciembre de 2026
+
+## 1. Objetivo
+
+Vestir un maniquí 3D con mis proporciones y mi cara con las prendas reales de mi armario, y guardar outfits. Se usa en el iPhone (instalada desde Safari) y en el ordenador. Uso personal y portfolio, un solo usuario. **El catálogo es fijo en cada versión.**
+
+## 2. Decisiones
+
+| Tema | Decisión |
+|---|---|
+| Plataforma | Web instalable (PWA). Sin app nativa, sin App Store y sin licencia de Apple |
+| Modelos 3D | Los crea Claude Code (modelo Opus) con scripts de Blender, a partir de fotos y medidas |
+| Cara | Escaneo 3D hecho con el móvil. El archivo se queda en mis dispositivos y se importa en la app |
+| Web pública | Maniquí con mis proporciones, sin mi cara |
+| Catálogo | De 10 a 30 artículos, incluidos en la app |
+| Añadir artículos | Solo publicando una versión nueva |
+| Datos | Outfits y cabeza en cada dispositivo, con copia de seguridad a archivo. Sin cuentas ni servidor |
+| Conexión | Tras la primera carga funciona sin conexión |
+| Filtros | Categoría, color, temporada, ocasión |
+| Estilo | Minimalista, pensado primero para el móvil |
+| Coste | 0 € |
+
+## 3. Alcance
+
+**Dentro:** maniquí 3D, importar mi cabeza, catálogo con filtros, ropa, calzado, gorras, gafas, relojes y pulseras, outfits, copia de seguridad.
+
+**Fuera:** añadir o editar artículos desde la app, prueba sobre foto, app nativa, inicio de sesión, sincronización entre dispositivos, animaciones y poses, simulación de tela en tiempo real, bolsos, mochilas, cinturones, bufandas, recomendaciones.
+
+## 4. Catálogo
+
+| Hueco | Categorías | Máximo puesto |
+|---|---|---|
+| Superior | camiseta, camisa, jersey, sudadera | 1 |
+| Inferior | pantalón, pantalón corto, falda | 1 |
+| Cuerpo entero | vestido, mono (ocupa superior e inferior) | 1 |
+| Exterior | chaqueta, abrigo | 1 |
+| Calzado | zapatillas, zapatos, botas, sandalias | 1 par |
+| Cabeza | gorra, gorro | 1 |
+| Cara | gafas de vista, gafas de sol | 1 |
+| Muñeca izquierda | reloj | 1 |
+| Muñeca derecha | pulsera | 1 |
+
+Cada artículo tiene: identificador, nombre, categoría, color (de 1 a 3), temporada, ocasión, modelo 3D, miniatura, zonas del cuerpo que tapa y versión en la que se añadió.
+
+## 5. Historias de usuario
+
+### HU-01. Ver mi avatar
+- Lo giro 360° y hago zoom con los dedos o el ratón; un botón vuelve a la vista inicial.
+- Sin prendas aparece con una base neutra. Sin mi cabeza importada muestra la del maniquí.
+
+### HU-02. Explorar el catálogo
+- Cuadrícula de miniaturas con filtros por categoría, color, temporada y ocasión.
+- Dentro de un filtro las opciones se suman; entre filtros se cruzan.
+- Estado propio cuando no hay resultados.
+
+### HU-03. Vestir el avatar
+- Tocar un artículo lo pone; tocarlo otra vez lo quita.
+- Se respetan los huecos de la tabla.
+- Nada atraviesa de forma apreciable a otra cosa desde ningún ángulo.
+- Con gorra puesta se oculta el pelo que la atravesaría.
+
+### HU-04. Guardar un outfit
+- Guardo la combinación con un nombre y aparece en la lista con sus miniaturas.
+- Persiste al cerrar la app y al actualizarla.
+
+### HU-05. Gestionar outfits
+- Abrir, renombrar, cambiar y borrar con confirmación.
+- Si un artículo se retira en otra versión, el outfit se abre sin él y lo indica.
+
+### HU-06. Importar mi cabeza
+- Elijo el archivo `mi-cabeza.glb` y queda guardado en ese dispositivo.
+- Si el archivo no cumple el contrato, se rechaza con un mensaje claro y se conserva lo anterior.
+- Puedo quitarla.
+
+### HU-07. Instalar y actualizar
+- En la app hay instrucciones para añadirla a la pantalla de inicio desde Safari.
+- Tras la primera carga completa funciona en modo avión.
+- Si hay una versión nueva, me avisa y actualizo con un toque.
+
+### HU-08. Copia de seguridad
+- Exporto outfits y cabeza a un archivo y los recupero en otro dispositivo o tras reinstalar.
+
+## 6. Requisitos no funcionales
+
+| Área | Requisito |
+|---|---|
+| Rendimiento | 30 fps o más al girar en el iPhone; cambiar de artículo en menos de 1 s |
+| Tamaño | Ropa ≤ 3 MB, calzado ≤ 2 MB, accesorio ≤ 1 MB; descarga total ≤ 60 MB |
+| Privacidad | La app no envía datos; nada personal en el repositorio ni en la web |
+| Compatibilidad | Safari en iOS 17 o posterior; Chrome, Edge y Safari de escritorio |
+| Accesibilidad | Etiquetas para lectores de pantalla, áreas táctiles de 44 px, modo claro y oscuro |
+| Calidad | TypeScript estricto, lint, typecheck y tests en GitHub Actions |
+
+## 7. Qué tengo que aportar (todo en `privado/`)
+
+- **`medidas.json`:** altura, pecho, cintura, cadera, hombros, largo de brazo y de pierna, contorno de cabeza, largo de pie o talla, contorno de muñeca.
+- **Cuerpo:** fotos de frente, lado y espalda con ropa ajustada.
+- **Cabeza:** escaneo 3D (ver `docs/arquitectura.md`, apartado 3).
+- **Ropa:** foto en plano por delante y por detrás, primer plano del tejido, largo y ancho.
+- **Calzado:** fotos de lado, frente, arriba y suela de una zapatilla.
+- **Accesorios:** fotos de frente y de lado, detalle y medidas principales.
+
+## 8. Alcance realista
+
+Las prendas se reconocerán por corte, color y estampado, con una caída fija. La cara del escaneo será mucho más parecida que un modelado desde fotos, pero el pelo suele salir peor que el resto y puede necesitar retoque. Se valida con imágenes antes de construir la app.
+
+## 9. Supuestos (corrígelos si no encajan)
+
+1. El límite de 10 a 30 cuenta ropa, calzado y accesorios.
+2. El reloj va en la muñeca izquierda y la pulsera en la derecha.
+3. Las etiquetas de cada artículo las propone Claude Code y yo las reviso.
+4. Los outfits no se sincronizan solos entre el iPhone y el ordenador.

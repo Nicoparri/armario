@@ -1,0 +1,13 @@
+# Personal: nunca se publica
+privado/
+
+# Dependencias y salidas
+node_modules/
+.expo/
+dist/
+*.blend1
+*.log
+
+# Local
+.env*
+.claude/settings.local.json
