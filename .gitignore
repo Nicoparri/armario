@@ -1,13 +1,20 @@
 # Personal: nunca se publica
 privado/
+*mi-cabeza*.glb
 
 # Dependencias y salidas
 node_modules/
 .expo/
+expo-env.d.ts
+.metro-health-check*
 dist/
+coverage/
+.playwright-mcp/
+*.tsbuildinfo
 *.blend1
 *.log
 
 # Local
 .env*
 .claude/settings.local.json
+.DS_Store
