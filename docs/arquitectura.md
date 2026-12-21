@@ -59,8 +59,8 @@ flowchart LR
 Sin esto las piezas no encajan. Un test abre cada GLB y comprueba nodos, unidades, orientación y peso (nunca mis medidas). El de `mi-cabeza.glb` solo se ejecuta en local, porque el archivo es privado.
 
 - Metros, eje Y arriba, mirando a +Z, origen en el suelo entre los pies, pose en A.
-- **Maniquí (`public/models/maniqui.glb`, ≤ 5 MB):** tono de piel neutro y cuerpo partido en nodos `cuello`, `cabeza`, `torso`, `cadera`, `mano_*`, `brazo_*`, `antebrazo_*`, `muslo_*`, `pierna_*`, `pie_*` (con `_izq` y `_der`).
-- **Anclas** (nodos vacíos): `anchor_gorra`, `anchor_gafas`, `anchor_muneca_izq`, `anchor_muneca_der`.
+- **Maniquí (`public/models/maniqui.glb`, ≤ 5 MB):** tono de piel neutro y cuerpo partido en nodos `cuello`, `cabeza`, `torso`, `cadera`, `mano_*`, `brazo_*`, `antebrazo_*`, `muslo_*`, `pierna_*`, `pie_*` (con `_izq` y `_der`). Materiales `piel` y `ropa_interior`. Izquierda y derecha son las del cuerpo: la izquierda queda en +X.
+- **Anclas** (nodos vacíos): `anchor_gorra`, `anchor_gafas`, `anchor_muneca_izq`, `anchor_muneca_der`. La de la gorra está en el centro de la cabeza, a la altura de la frente; la de las gafas, en el puente de la nariz; ambas sin giro. Las de las muñecas están en el centro de la muñeca, con +Y hacia el codo y +Z hacia el dorso de la mano (la esfera del reloj).
 - **Ropa y calzado:** modelados en el espacio del maniquí, sin transformaciones pendientes. Declaran en `hides` las zonas que tapan por completo.
 - **Zonas de prenda:** los superiores se parten en `prenda_torso`, `prenda_manga_izq` y `prenda_manga_der`; los inferiores, en `prenda_cadera`, `prenda_pernera_izq` y `prenda_pernera_der`; los de cuerpo entero usan las que tengan de ambos grupos. El `hides` de una prenda exterior puede incluir estas zonas además de las del cuerpo.
 - **Mangas largas:** terminan antes del ancla de la muñeca, para dejar sitio al reloj y la pulsera.
@@ -71,7 +71,8 @@ Sin esto las piezas no encajan. Un test abre cada GLB y comprueba nodos, unidade
 ## 5. Modelado
 
 - Blender instalado en el portátil y ejecutado sin interfaz: `blender --background --python <script>`.
-- Cuerpo base de MakeHuman (MPFB2, recursos CC0). En T3 comprobar que se puede generar por script; si no, se exporta una vez desde la interfaz.
+- Cuerpo base de MakeHuman, recursos CC0. Lo genera por script la extensión MPFB 2, que se instala una vez desde el catálogo oficial de Blender: `blender --online-mode --command extension install --sync --enable mpfb`.
+- `tools/blender/maniqui.py` ajusta ese cuerpo a `privado/medidas.json`, lo pone en pose A, lo parte en zonas y exporta `maniqui.glb`. Las imágenes y el informe de medidas quedan en `privado/salida/revision/`.
 - Prendas: una plantilla por categoría, ajustada a las medidas reales; la caída se calcula una vez y se exporta como malla fija. Texturas de las fotos, con perspectiva corregida, de 1024 px.
 - Cada entrega se revisa con imágenes desde cuatro ángulos.
 
