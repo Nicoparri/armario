@@ -183,12 +183,10 @@ class Cuerpo:
         """Las mismas medidas que `medidas.json`, tomadas sobre el modelo."""
         z = self.alturas(v)
         hombro, codo, muneca = (self.articulacion(v, f"l-{n}") for n in ("shoulder", "elbow", "hand"))
-        brazo, antebrazo = unidad(codo - hombro), unidad(muneca - codo)
+        antebrazo = unidad(muneca - codo)
 
         zona = self.peso(HUESOS_BRAZO, "L") > 0.5
         aristas_brazo = self.aristas[(self.de_cuerpo & zona)[self.aristas].all(1)]
-        deltoides, _ = self.corte(v, hombro + brazo * 0.07, brazo, aristas_brazo)
-        radio = perimetro(deltoides) / math.tau
         cinta, _ = self.corte(v, muneca - antebrazo * 0.02, antebrazo, aristas_brazo)
 
         pie = v[self.de_cuerpo & (self.peso(HUESOS_PIE, "L") > 0.5)][:, :2]
@@ -199,8 +197,9 @@ class Cuerpo:
             "pecho": self.contorno(v, z["pecho"]),
             "cintura": self.contorno(v, z["cintura"]),
             "cadera": max(self.contorno(v, h) for h in cadera),
-            # La cinta se pasa por la espalda: mide en torno a un 7 % más que la anchura recta.
-            "hombros": 2 * (hombro[0] + radio) * 1.07,
+            # De hueso a hueso (2 cm por fuera de cada articulación), con la cinta por la espalda,
+            # que se curva y mide en torno a un 5 % más que en línea recta.
+            "hombros": 2 * (hombro[0] + 0.02) * 1.05,
             # Del hueso del hombro, unos 2 cm por encima de la articulación, a la muñeca.
             "largo_brazo": math.dist(hombro, codo) + math.dist(codo, muneca) + 0.02,
             "largo_pierna": z["entrepierna"],

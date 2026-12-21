@@ -105,7 +105,7 @@ Cada artículo tiene: identificador, nombre, categoría, color (de 1 a 3), tempo
 
 ## 7. Qué tengo que aportar (todo en `privado/`)
 
-- **`medidas.json`:** altura, pecho, cintura, cadera, hombros, largo de brazo y de pierna, contorno de cabeza, largo de pie o talla, contorno de muñeca.
+- **`medidas.json`:** altura, pecho, cintura, cadera, hombros (de hueso a hueso, por la espalda), largo de brazo y de pierna, contorno de cabeza, largo de pie o talla, contorno de muñeca.
 - **Cuerpo:** fotos de frente, lado y espalda con ropa ajustada.
 - **Cabeza:** escaneo 3D (ver `docs/arquitectura.md`, apartado 3).
 - **Ropa:** foto en plano por delante y por detrás, primer plano del tejido, largo y ancho.
