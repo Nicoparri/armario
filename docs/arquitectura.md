@@ -1,6 +1,6 @@
 # Arquitectura
 
-Estado: **borrador pendiente de aprobación** · 21 de diciembre de 2026
+Estado: **aprobado** · 21 de diciembre de 2026
 
 ## 1. Vista general
 
@@ -9,7 +9,7 @@ flowchart LR
   P[privado/: fotos, medidas, escaneo] --> B[Claude Code: scripts de Blender]
   B -->|maniquí, prendas, catálogo| R[(Repositorio público)]
   B -->|mi-cabeza.glb| P
-  R -->|npm run deploy| W[GitHub Pages]
+  R -->|GitHub Actions a mano| W[GitHub Pages]
   W --> A[PWA en iPhone y ordenador]
   P -->|importar a mano| A
   A --> D[(IndexedDB del dispositivo)]
@@ -18,10 +18,16 @@ flowchart LR
 ## 2. App
 
 - **Expo SDK 58**, solo objetivo web en la v1: `npx create-expo-app@latest --template default@sdk-58`. Node 22.13+ o 24.3+.
-- `web.output: "single"` (SPA). El renderizado estático ejecuta el código en Node, donde no hay WebGL.
-- `experiments.baseUrl: "/<nombre-del-repo>"`. El manifest, `start_url`, `scope`, iconos, registro del service worker y modelos usan ese prefijo.
-- **3D:** `three` + `@react-three/fiber` + `@react-three/drei`. Comprobar en T2 qué versiones son compatibles con el React del SDK. El visor recibe solo props serializables, para poder convertirlo en componente `'use dom'` si algún día hay app nativa.
-  - GLB sin Draco (su decodificador se descarga de un CDN). Si hace falta comprimir, meshopt.
+- `web.output: "single"` (SPA), puesto a mano: la plantilla de SDK 58 trae `"server"`, que exige un servidor y no sirve en GitHub Pages. El renderizado estático ejecuta el código en Node, donde no hay WebGL.
+- `asyncRoutes: { web: false }` en el plugin `expo-router`: SDK 58 parte las rutas en trozos por defecto y eso complica las actualizaciones sin conexión.
+- Áreas seguras con CSS `env(safe-area-inset-*)` y `viewport-fit=cover`: Expo Router ya no las da en web.
+- `expo-env.d.ts` no va en git y sin él falla el typecheck: la CI lo genera antes.
+- `experiments.baseUrl: "/armario"`, igual que el repositorio (distingue mayúsculas). El manifest, `start_url`, `scope`, iconos, registro del service worker y modelos usan ese prefijo.
+  - Expo solo lo añade a lo que genera él. En `public/index.html` y `manifest.json` se escribe a mano, y un test comprueba que coincide.
+  - En el código se lee de `process.env.EXPO_BASE_URL`.
+- **3D:** `three` + `@react-three/fiber` + `@react-three/drei`. Versiones: `three` 0.187 (fijada), Fiber 9.8 y drei 10.7, compatibles sobre el papel con React 19.3; se comprueba en T2. El visor recibe solo props serializables, para poder convertirlo en componente `'use dom'` si algún día hay app nativa.
+  - GLB sin Draco (su decodificador se descarga de un CDN): siempre `useGLTF(ruta, false)`. Si hace falta comprimir, meshopt.
+  - iOS puede descartar el contexto WebGL en segundo plano: el visor lo detecta y se vuelve a montar.
   - `dpr={[1, 2]}`, `frameloop="demand"` y `touch-action: none` en el canvas.
 - **Datos:** IndexedDB (librería `idb`). No usar `expo-sqlite`: en web exige cabeceras COOP y COEP que GitHub Pages no permite configurar.
   - Pedir `navigator.storage.persist()`.
@@ -29,32 +35,36 @@ flowchart LR
   - El selector de archivos no debe filtrar por `accept=".glb"` (iOS puede dejar el archivo en gris); se valida en código.
 - **Estado de interfaz:** Zustand.
 - **Offline:** service worker generado con Workbox (`generateSW`) sobre `dist/`.
-  - Subir `maximumFileSizeToCacheInBytes` a 6 MB: por defecto se omiten los archivos de más de 2 MB.
+  - Subir `maximumFileSizeToCacheInBytes` a 6 MB: por defecto se omiten los archivos de más de 2 MB y solo se avisa. Cualquier aviso de Workbox hace fallar la compilación.
+  - Definir `globIgnores` sin `node_modules`: Workbox ignora esas carpetas por defecto y Expo exporta iconos y fuentes en `dist/assets/node_modules/`.
   - `globPatterns` debe incluir `glb` y `webp`; `navigateFallback` apunta a `index.html` con el prefijo.
-  - La actualización avisa y recarga; no se cambia de versión a mitad de uso.
-- **Publicación:** `gh-pages --nojekyll -d dist` a la rama `gh-pages` (Expo genera carpetas que empiezan por `_`). Un script de Node (sirve en Windows) copia `index.html` a `404.html`.
+  - La actualización avisa y recarga (`workbox-window`); no se cambia de versión a mitad de uso.
+  - La app avisa cuando la descarga ha terminado. Safari y la app instalada se descargan por separado.
+- **Publicación:** flujo de GitHub Actions lanzado a mano (`workflow_dispatch`), con GitHub Actions como origen en los ajustes de Pages. Compila desde un clon limpio, donde `privado/` no existe. Un script de Node copia `index.html` a `404.html`: recargar una ruta interna funciona, aunque la primera vez GitHub responda con código 404.
 
 ## 3. Cabeza escaneada
 
-**Captura (la hace otra persona):** app Scaniverse (gratuita, sin LiDAR obligatorio), luz difusa, sin gafas ni gorra, pelo lo más recogido posible, gesto neutro, sin moverse; varias vueltas a distintas alturas. Exportar en GLB u OBJ con textura a `privado/escaneo/`.
+**Captura (la hace otra persona):** app Scaniverse (gratuita, sin LiDAR obligatorio), luz difusa, sin gafas ni gorra, pelo lo más recogido posible, gesto neutro, sin moverse; varias vueltas a distintas alturas. Procesar **en el móvil**, no en la nube, y sin publicar el escaneo. Exportar la malla en GLB con textura a `privado/escaneo/`. Antes de escanear, comprobar que la app instalada lo permite.
 
 **Proceso (`tools/blender/procesar_cabeza.py`):**
 1. Importar, recortar por el cuello y limpiar restos sueltos.
 2. Orientar y escalar al espacio del maniquí usando el contorno de cabeza y puntos de referencia (ojos, nariz, orejas, coronilla). Si el ajuste no convence en las imágenes, yo marco los puntos en Blender.
 3. Separar el pelo que taparía una gorra en `pelo_superior`.
-4. Reducir a unos 30 000 triángulos y textura de 2048 px; ajustar el tono de piel del maniquí.
+4. Reducir a unos 30 000 triángulos y textura de 2048 px. Guardar el tono de piel dentro del GLB; la app lo aplica al maniquí al importar. El maniquí público no cambia.
 5. Guardar en `privado/salida/mi-cabeza.glb` (≤ 10 MB).
 
 ## 4. Contrato de modelos
 
-Sin esto las piezas no encajan. Un test abre cada GLB y lo comprueba.
+Sin esto las piezas no encajan. Un test abre cada GLB y comprueba nodos, unidades, orientación y peso (nunca mis medidas). El de `mi-cabeza.glb` solo se ejecuta en local, porque el archivo es privado.
 
 - Metros, eje Y arriba, mirando a +Z, origen en el suelo entre los pies, pose en A.
-- **Maniquí (`public/models/maniqui.glb`):** cuerpo partido en nodos `cuello`, `cabeza`, `torso`, `cadera`, `mano_*`, `brazo_*`, `antebrazo_*`, `muslo_*`, `pierna_*`, `pie_*` (con `_izq` y `_der`).
+- **Maniquí (`public/models/maniqui.glb`, ≤ 5 MB):** tono de piel neutro y cuerpo partido en nodos `cuello`, `cabeza`, `torso`, `cadera`, `mano_*`, `brazo_*`, `antebrazo_*`, `muslo_*`, `pierna_*`, `pie_*` (con `_izq` y `_der`).
 - **Anclas** (nodos vacíos): `anchor_gorra`, `anchor_gafas`, `anchor_muneca_izq`, `anchor_muneca_der`.
-- **Ropa y calzado:** modelados en el espacio del maniquí, sin transformaciones pendientes. Declaran en `hides` las zonas del cuerpo que tapan por completo.
+- **Ropa y calzado:** modelados en el espacio del maniquí, sin transformaciones pendientes. Declaran en `hides` las zonas que tapan por completo.
+- **Zonas de prenda:** los superiores se parten en `prenda_torso`, `prenda_manga_izq` y `prenda_manga_der`; los inferiores, en `prenda_cadera`, `prenda_pernera_izq` y `prenda_pernera_der`; los de cuerpo entero usan las que tengan de ambos grupos. El `hides` de una prenda exterior puede incluir estas zonas además de las del cuerpo.
+- **Mangas largas:** terminan antes del ancla de la muñeca, para dejar sitio al reloj y la pulsera.
 - **Gorras, gafas, relojes y pulseras:** modelados respecto a su ancla.
-- **Mi cabeza:** nodos `cabeza` y `pelo_superior`, y sus propias `anchor_gorra` y `anchor_gafas`, que sustituyen a las del maniquí (posición y escala).
+- **Mi cabeza:** nodos `cabeza` y `pelo_superior`, el tono de piel (`tono_piel` en `extras`) y sus propias `anchor_gorra` y `anchor_gafas`, que sustituyen a las del maniquí (posición y escala).
 - El suelo del visor se coloca en el punto más bajo de lo visible, para que las suelas no se hundan.
 
 ## 5. Modelado
@@ -75,6 +85,7 @@ src/catalog/         catalog.json, tipos y validación
 src/db/              IndexedDB, migraciones y copia de seguridad
 tools/blender/       scripts de generación
 privado/             todo lo personal (ignorado por git)
+.github/workflows/   comprobaciones y publicación
 docs/
 ```
 
@@ -88,8 +99,8 @@ docs/
 | El 3D no carga bien bajo el `baseUrl` o sin conexión | Se prueba en T2 con un modelo de ejemplo, antes de modelar |
 | El escaneo sale mal, sobre todo el pelo | Repetir con mejor luz; retocar en Blender; gorra o pelo recogido |
 | Se nota la unión del cuello | La cabeza solapa unos centímetros el cuello; revisar en T4 |
-| Las prendas se atraviesan | `hides` por zona, separación por capas y prueba de conjunto en T5 |
-| Publicar algo personal | Todo en `privado/`, revisión antes de cada push |
+| Las prendas se atraviesan | `hides` por zona del cuerpo y de la prenda de debajo, separación por capas y prueba de conjunto en T5 |
+| Publicar algo personal | Todo en `privado/`, compilación desde un clon limpio, revisión antes de cada push |
 | iOS borra los datos | App instalada, `persist()` y copia de seguridad |
 | La web pública muestra mis proporciones | Asumido; si molesta, usar un maniquí genérico |
 

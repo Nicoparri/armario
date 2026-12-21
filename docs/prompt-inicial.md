@@ -4,7 +4,7 @@
 
 1. Instala Node 24 LTS, Git, Blender y Claude Code, y actualiza Claude Code (`claude update`).
 2. Entra en la carpeta: `cd $HOME\git\armario`.
-3. Crea la configuración de Claude Code (modelo Opus, plugin de Expo y servidor Playwright para ver la web):
+3. Crea la configuración de Claude Code (modelo Opus 5.6, plugin de Expo y servidor Playwright para ver la web):
 
 ```powershell
 New-Item -ItemType Directory -Force .claude | Out-Null

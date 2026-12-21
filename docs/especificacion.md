@@ -1,6 +1,6 @@
 # Armario digital: especificación de la versión 1
 
-Estado: **borrador pendiente de aprobación** · 21 de diciembre de 2026
+Estado: **aprobado** · 21 de diciembre de 2026
 
 ## 1. Objetivo
 
@@ -12,8 +12,9 @@ Vestir un maniquí 3D con mis proporciones y mi cara con las prendas reales de m
 |---|---|
 | Plataforma | Web instalable (PWA). Sin app nativa, sin App Store y sin licencia de Apple |
 | Modelos 3D | Los crea Claude Code (modelo Opus) con scripts de Blender, a partir de fotos y medidas |
-| Cara | Escaneo 3D hecho con el móvil. El archivo se queda en mis dispositivos y se importa en la app |
-| Web pública | Maniquí con mis proporciones, sin mi cara |
+| Cara | Escaneo 3D hecho y procesado en el móvil. El archivo no se publica: se queda en mis dispositivos y se importa en la app |
+| Fotos e imágenes personales | Claude Code puede verlas para modelar y revisar, lo que las envía a Anthropic. No van a ningún otro servicio |
+| Web pública | Maniquí con mis proporciones, sin mi cara ni mi tono de piel. Acepto que del modelo se pueden deducir mis medidas |
 | Catálogo | De 10 a 30 artículos, incluidos en la app |
 | Añadir artículos | Solo publicando una versión nueva |
 | Datos | Outfits y cabeza en cada dispositivo, con copia de seguridad a archivo. Sin cuentas ni servidor |
@@ -42,7 +43,12 @@ Vestir un maniquí 3D con mis proporciones y mi cara con las prendas reales de m
 | Muñeca izquierda | reloj | 1 |
 | Muñeca derecha | pulsera | 1 |
 
-Cada artículo tiene: identificador, nombre, categoría, color (de 1 a 3), temporada, ocasión, modelo 3D, miniatura, zonas del cuerpo que tapa y versión en la que se añadió.
+**Cambios de hueco:** un artículo nuevo sustituye al que ocupa su hueco. Uno de cuerpo entero quita el superior y el inferior; poner un superior o un inferior quita el de cuerpo entero.
+
+Cada artículo tiene: identificador, nombre, categoría, color (de 1 a 3), temporada, ocasión, modelo 3D, miniatura, zonas que tapa (del cuerpo o de la prenda de debajo) y versión en la que se añadió.
+
+- **Temporada** (una o varias): primavera, verano, otoño, invierno.
+- **Ocasión** (una o varias): casual, trabajo, formal, deporte, casa.
 
 ## 5. Historias de usuario
 
@@ -60,6 +66,8 @@ Cada artículo tiene: identificador, nombre, categoría, color (de 1 a 3), tempo
 - Se respetan los huecos de la tabla.
 - Nada atraviesa de forma apreciable a otra cosa desde ningún ángulo.
 - Con gorra puesta se oculta el pelo que la atravesaría.
+- Con chaqueta o abrigo se ocultan las partes de la prenda de debajo que los atravesarían.
+- El reloj y la pulsera se ven también con manga larga.
 
 ### HU-04. Guardar un outfit
 - Guardo la combinación con un nombre y aparece en la lista con sus miniaturas.
@@ -72,22 +80,24 @@ Cada artículo tiene: identificador, nombre, categoría, color (de 1 a 3), tempo
 ### HU-06. Importar mi cabeza
 - Elijo el archivo `mi-cabeza.glb` y queda guardado en ese dispositivo.
 - Si el archivo no cumple el contrato, se rechaza con un mensaje claro y se conserva lo anterior.
-- Puedo quitarla.
+- Al importarla, el maniquí toma mi tono de piel en ese dispositivo.
+- Puedo quitarla, y el maniquí vuelve a su tono neutro.
 
 ### HU-07. Instalar y actualizar
 - En la app hay instrucciones para añadirla a la pantalla de inicio desde Safari.
-- Tras la primera carga completa funciona en modo avión.
+- Cuando todo está descargado, la app muestra «Lista para usar sin conexión». Desde ese momento funciona en modo avión.
 - Si hay una versión nueva, me avisa y actualizo con un toque.
 
 ### HU-08. Copia de seguridad
 - Exporto outfits y cabeza a un archivo y los recupero en otro dispositivo o tras reinstalar.
+- Restaurar reemplaza todo lo que hay en el dispositivo, tras confirmar. Si el archivo no es válido, no cambia nada.
 
 ## 6. Requisitos no funcionales
 
 | Área | Requisito |
 |---|---|
 | Rendimiento | 30 fps o más al girar en el iPhone; cambiar de artículo en menos de 1 s |
-| Tamaño | Ropa ≤ 3 MB, calzado ≤ 2 MB, accesorio ≤ 1 MB; descarga total ≤ 60 MB |
+| Tamaño | Descarga total ≤ 60 MB. Objetivo por artículo: ropa y calzado 1,5 MB, accesorio 0,5 MB. Máximo: ropa 3 MB, calzado 2 MB, accesorio 1 MB |
 | Privacidad | La app no envía datos; nada personal en el repositorio ni en la web |
 | Compatibilidad | Safari en iOS 17 o posterior; Chrome, Edge y Safari de escritorio |
 | Accesibilidad | Etiquetas para lectores de pantalla, áreas táctiles de 44 px, modo claro y oscuro |

@@ -7,8 +7,8 @@ Cada tarea: plan corto, test, implementación, verificación y commit. **Tú** =
 | # | Tarea | Quién | Hecho cuando |
 |---|---|---|---|
 | T0 | Instalar herramientas y crear el repositorio público vacío en GitHub | Tú | `node -v`, `git --version`, `claude --version` y Blender responden |
-| T1 | Crear el proyecto Expo en la raíz sin perder la base, con lint, typecheck, Jest y CI | Claude Code | `npx expo-doctor` y `npx expo export -p web` sin errores; ningún archivo de `privado/` en git |
-| T2 | Prueba de punta a punta: visor con un modelo de ejemplo, importar un archivo, manifest, service worker y publicación | Claude Code + Tú | En el iPhone, instalada y en modo avión, gira el modelo y conserva el archivo importado; sin errores 404 |
+| T1 | Crear el proyecto Expo en la raíz sin perder la base y sin el código de ejemplo de la plantilla, con lint, typecheck, Jest y CI | Claude Code | `npx expo-doctor`, `npx expo export -p web`, lint, typecheck y tests sin errores; el typecheck pasa también en un clon limpio; ningún archivo de `privado/` en git |
+| T2 | Prueba de punta a punta: visor con un modelo de ejemplo, importar un archivo, manifest, service worker, aviso de descarga completa y publicación con GitHub Actions | Claude Code + Tú | En el iPhone, instalada y en modo avión, gira el modelo y conserva el archivo importado; ningún archivo da 404 (se excluye el código 404 al recargar una ruta interna) |
 
 ## Fase 2: modelado
 
@@ -16,7 +16,7 @@ Cada tarea: plan corto, test, implementación, verificación y commit. **Tú** =
 |---|---|---|---|
 | T3 | Maniquí con mis proporciones | Claude Code | Imágenes de frente, lado y espalda aprobadas; contrato comprobado por test |
 | T4 | Mi cabeza a partir del escaneo | Tú + Claude Code | Imágenes aprobadas, con y sin gorra y gafas de prueba |
-| T5 | Camiseta, pantalón, chaqueta, zapatillas, gorra, gafas y reloj | Claude Code | Conjunto desde cuatro ángulos sin cruces apreciables |
+| T5 | Camiseta, sudadera, pantalón, chaqueta, zapatillas, gorra, gafas y reloj | Claude Code | Conjunto desde cuatro ángulos sin cruces apreciables, también con sudadera bajo la chaqueta y reloj con manga larga |
 
 **Punto de decisión tras T5:** si el parecido no basta, se ajusta antes de seguir.
 
@@ -34,4 +34,4 @@ Cada tarea: plan corto, test, implementación, verificación y commit. **Tú** =
 
 ## Añadir artículos después
 
-Fotos y medidas en `privado/` → modelo y revisión con imágenes → entrada en el catálogo → subir versión → desplegar.
+Fotos y medidas en `privado/` → modelo y revisión con imágenes → entrada en el catálogo → subir versión → lanzar la publicación en GitHub Actions.
