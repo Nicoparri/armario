@@ -10,7 +10,8 @@
     "web": {
       "bundler": "metro",
       "output": "single",
-      "lang": "es"
+      "lang": "es",
+      "name": "Armario"
     },
     "plugins": [["expo-router", { "asyncRoutes": { "web": false } }]],
     "experiments": {

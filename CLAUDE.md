@@ -23,7 +23,7 @@ Lee antes de trabajar: `docs/especificacion.md`, `docs/arquitectura.md`, `docs/p
 - Conventional Commits en español. Interfaz en español.
 
 ## Reglas técnicas
-- Sin servidor, cuentas, claves ni llamadas a terceros. Nada se descarga de un CDN: sin decodificador Draco remoto, sin `Environment preset` ni `Text` de drei con fuentes remotas.
+- Sin servidor, cuentas, claves ni llamadas a terceros. Nada se descarga de un CDN: sin decodificador Draco remoto ni fuentes remotas. No uses drei (motivo en `docs/arquitectura.md`).
 - Cumple el contrato de modelos de `docs/arquitectura.md`.
 - Toda ruta a un archivo de `public/` pasa por una única función que añade el `baseUrl`.
 - El catálogo es de solo lectura y sus identificadores no se reutilizan.
@@ -32,5 +32,6 @@ Lee antes de trabajar: `docs/especificacion.md`, `docs/arquitectura.md`, `docs/p
 ## Comandos
 - `npm start`: servidor de desarrollo (sin el prefijo `/armario`).
 - `npm run lint`, `npm run typecheck`, `npm test`, `npm run doctor`: las comprobaciones de la CI. No uses `npm run -s` con `doctor`: da errores falsos.
-- `npm run build`: exporta la web a `dist/`.
+- `npm run build`: exporta la web a `dist/` y genera el service worker. Falla si algún archivo no se podría usar sin conexión.
+- Modelos: `blender --background --factory-startup --python tools/blender/<script>.py`.
 - Paquetes de desarrollo: `npx expo install <paquete> "--" --dev` (forma de la documentación para Windows).

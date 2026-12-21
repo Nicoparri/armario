@@ -1,0 +1,22 @@
+{
+  "id": "/armario/",
+  "name": "Armario",
+  "short_name": "Armario",
+  "description": "Maniquí 3D para combinar mi ropa",
+  "lang": "es",
+  "start_url": "/armario/",
+  "scope": "/armario/",
+  "display": "standalone",
+  "background_color": "#1f2430",
+  "theme_color": "#1f2430",
+  "icons": [
+    { "src": "/armario/icons/icono-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/armario/icons/icono-512.png", "sizes": "512x512", "type": "image/png" },
+    {
+      "src": "/armario/icons/icono-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

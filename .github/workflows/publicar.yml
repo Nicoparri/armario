@@ -1,0 +1,46 @@
+name: Publicar
+
+# Solo a mano: Actions > Publicar > Run workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+jobs:
+  comprobar:
+    uses: ./.github/workflows/comprobaciones.yml
+
+  publicar:
+    needs: comprobar
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.despliegue.outputs.page_url }}
+    env:
+      CI: 1
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Archivos que se publican
+        run: find dist -type f | sort
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+      - id: despliegue
+        uses: actions/deploy-pages@v5

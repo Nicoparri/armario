@@ -25,8 +25,8 @@ flowchart LR
 - `experiments.baseUrl: "/armario"`, igual que el repositorio (distingue mayúsculas). El manifest, `start_url`, `scope`, iconos, registro del service worker y modelos usan ese prefijo.
   - Expo solo lo añade a lo que genera él. En `public/index.html` y `manifest.json` se escribe a mano, y un test comprueba que coincide.
   - En el código se lee de `process.env.EXPO_BASE_URL`.
-- **3D:** `three` + `@react-three/fiber` + `@react-three/drei`. Versiones: `three` 0.187 (fijada), Fiber 9.8 y drei 10.7, compatibles sobre el papel con React 19.3; se comprueba en T2. El visor recibe solo props serializables, para poder convertirlo en componente `'use dom'` si algún día hay app nativa.
-  - GLB sin Draco (su decodificador se descarga de un CDN): siempre `useGLTF(ruta, false)`. Si hace falta comprimir, meshopt.
+- **3D:** `three` 0.187 (fijada) + `@react-three/fiber` 9.8, probados con React 19.3. Sin drei: Metro lo incluía entero y el JS pasaba de 2,3 a 6,3 MB. La carga de GLB y el giro usan los módulos de `three/addons`. El visor recibe solo props serializables, para poder convertirlo en componente `'use dom'` si algún día hay app nativa.
+  - GLB sin Draco (su decodificador se descarga de un CDN): el cargador no lleva decodificador y un archivo con Draco se rechaza. Si hace falta comprimir, meshopt.
   - iOS puede descartar el contexto WebGL en segundo plano: el visor lo detecta y se vuelve a montar.
   - `dpr={[1, 2]}`, `frameloop="demand"` y `touch-action: none` en el canvas.
 - **Datos:** IndexedDB (librería `idb`). No usar `expo-sqlite`: en web exige cabeceras COOP y COEP que GitHub Pages no permite configurar.
@@ -37,7 +37,7 @@ flowchart LR
 - **Offline:** service worker generado con Workbox (`generateSW`) sobre `dist/`.
   - Subir `maximumFileSizeToCacheInBytes` a 6 MB: por defecto se omiten los archivos de más de 2 MB y solo se avisa. Cualquier aviso de Workbox hace fallar la compilación.
   - Definir `globIgnores` sin `node_modules`: Workbox ignora esas carpetas por defecto y Expo exporta iconos y fuentes en `dist/assets/node_modules/`.
-  - `globPatterns` debe incluir `glb` y `webp`; `navigateFallback` apunta a `index.html` con el prefijo.
+  - Lo genera `tools/web/preparar-dist.mjs` y guarda todo `dist/` salvo `404.html` y `metadata.json`; `navigateFallback` apunta a `index.html`.
   - La actualización avisa y recarga (`workbox-window`); no se cambia de versión a mitad de uso.
   - La app avisa cuando la descarga ha terminado. Safari y la app instalada se descargan por separado.
 - **Publicación:** flujo de GitHub Actions lanzado a mano (`workflow_dispatch`), con GitHub Actions como origen en los ajustes de Pages. Compila desde un clon limpio, donde `privado/` no existe. Un script de Node copia `index.html` a `404.html`: recargar una ruta interna funciona, aunque la primera vez GitHub responda con código 404.

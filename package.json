@@ -8,19 +8,21 @@
   },
   "scripts": {
     "start": "expo start --web",
-    "build": "expo export -p web",
+    "build": "expo export -p web && node tools/web/preparar-dist.mjs",
     "lint": "expo lint --max-warnings 0",
     "typecheck": "expo customize tsconfig.json && tsc --noEmit",
     "test": "jest",
     "doctor": "expo-doctor"
   },
   "dependencies": {
+    "@react-three/fiber": "~9.8.2",
     "@types/jest": "30.0.0",
     "eslint-config-expo": "~58.0.4",
     "expo": "~58.1.4",
     "expo-constants": "~58.0.16",
     "expo-linking": "~58.0.17",
     "expo-router": "~58.1.1",
+    "idb": "^8",
     "jest": "~30.5.2",
     "jest-expo": "~58.0.17",
     "react": "19.3.0",
@@ -28,20 +30,22 @@
     "react-native": "0.88.2",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.31.0",
-    "react-native-web": "~0.21.4"
+    "react-native-web": "~0.21.4",
+    "three": "0.187.0",
+    "workbox-window": "^7.4.1"
   },
   "devDependencies": {
     "@types/jest": "30.0.0",
     "@types/node": "^24",
     "@types/react": "~19.3.0",
+    "@types/three": "0.187",
     "eslint": "^9.39.5",
     "eslint-config-expo": "~58.0.4",
     "expo-doctor": "^1.21.9",
+    "fake-indexeddb": "^6.2.9",
     "jest": "~30.5.2",
     "jest-expo": "~58.0.17",
-    "typescript": "~6.0.3"
-  },
-  "jest": {
-    "preset": "jest-expo/web"
+    "typescript": "~6.0.3",
+    "workbox-build": "^7.4.1"
   }
 }
