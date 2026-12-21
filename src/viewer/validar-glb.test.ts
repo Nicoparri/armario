@@ -41,6 +41,14 @@ describe('validarGlb', () => {
     ).toMatch(/Draco/);
   });
 
+  it('rechaza un segundo bloque JSON, que el cargador leería en lugar del primero', () => {
+    const limpio = new Uint8Array(crearGlb({ scenes: [] }));
+    const externo = new Uint8Array(crearGlb({ images: [{ uri: 'https://ejemplo.org/a.png' }] }));
+    const unido = new Uint8Array([...limpio, ...externo.slice(12)]);
+    new DataView(unido.buffer).setUint32(8, unido.length, true);
+    expect(validarGlb(unido.buffer)).toMatch(/GLB/);
+  });
+
   it('rechaza un archivo demasiado grande', () => {
     expect(validarGlb(new ArrayBuffer(TAMANO_MAXIMO + 1))).toMatch(/10 MB/);
   });

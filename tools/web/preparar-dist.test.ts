@@ -17,7 +17,7 @@ function preparar() {
 
 beforeEach(() => {
   dist = mkdtempSync(join(tmpdir(), 'armario-'));
-  escribir('index.html', '<html></html>');
+  escribir('index.html', '<html><head><title>x</title></head></html>');
   escribir('metadata.json', '{}');
 });
 
@@ -39,6 +39,16 @@ describe('preparar-dist', () => {
     expect(contiene('404.html')[1]).toBe(false);
     expect(contiene('importScripts')[1]).toBe(false);
     expect(existsSync(join(dist, '404.html'))).toBe(true);
+  });
+
+  it('impide que la web publicada se conecte a otros sitios', () => {
+    expect(preparar().status).toBe(0);
+    for (const pagina of ['index.html', '404.html']) {
+      const html = readFileSync(join(dist, pagina), 'utf8');
+      expect(html).toContain('http-equiv="Content-Security-Policy"');
+      expect(html).toContain("default-src 'self'");
+      expect(html).not.toContain('unsafe-eval');
+    }
   });
 
   it('falla si un archivo es demasiado grande para guardarse', () => {

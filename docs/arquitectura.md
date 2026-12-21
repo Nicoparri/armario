@@ -38,6 +38,7 @@ flowchart LR
   - Subir `maximumFileSizeToCacheInBytes` a 6 MB: por defecto se omiten los archivos de más de 2 MB y solo se avisa. Cualquier aviso de Workbox hace fallar la compilación.
   - Definir `globIgnores` sin `node_modules`: Workbox ignora esas carpetas por defecto y Expo exporta iconos y fuentes en `dist/assets/node_modules/`.
   - Lo genera `tools/web/preparar-dist.mjs` y guarda todo `dist/` salvo `404.html` y `metadata.json`; `navigateFallback` apunta a `index.html`.
+  - El mismo script añade una política CSP: la web publicada no puede conectarse a otros sitios.
   - La actualización avisa y recarga (`workbox-window`); no se cambia de versión a mitad de uso.
   - La app avisa cuando la descarga ha terminado. Safari y la app instalada se descargan por separado.
 - **Publicación:** flujo de GitHub Actions lanzado a mano (`workflow_dispatch`), con GitHub Actions como origen en los ajustes de Pages. Compila desde un clon limpio, donde `privado/` no existe. Un script de Node copia `index.html` a `404.html`: recargar una ruta interna funciona, aunque la primera vez GitHub responda con código 404.

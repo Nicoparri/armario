@@ -1,6 +1,6 @@
 // Completa la exportación de Expo: 404.html para las rutas internas y service worker.
 // Uso: node tools/web/preparar-dist.mjs [carpeta]
-import { copyFileSync, readdirSync } from 'node:fs';
+import { copyFileSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { generateSW } from 'workbox-build';
 
@@ -10,6 +10,25 @@ const personales = readdirSync(dist, { recursive: true }).filter((ruta) =>
   /mi-cabeza|medidas\.json|(^|[\\/])privado([\\/]|$)/i.test(ruta),
 );
 if (personales.length) throw new Error(`Hay archivos personales en ${dist}: ${personales.join(', ')}`);
+
+// Solo en la web publicada: el servidor de desarrollo necesita `eval`.
+const CSP = [
+  "default-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  // Las texturas de los modelos importados se leen con direcciones blob: y data:.
+  "img-src 'self' blob: data:",
+  "connect-src 'self' blob: data:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+const indice = join(dist, 'index.html');
+const html = readFileSync(indice, 'utf8');
+if (!html.includes('<head>')) throw new Error('index.html no tiene <head>');
+writeFileSync(
+  indice,
+  html.replace('<head>', `<head><meta http-equiv="Content-Security-Policy" content="${CSP}" />`),
+);
 
 copyFileSync(join(dist, 'index.html'), join(dist, '404.html'));
 
