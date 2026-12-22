@@ -264,20 +264,28 @@ def separar(bm, zona, materiales):
     return objetos
 
 
-def poner_anclas(cuerpo, v):
-    def ancla(nombre, matriz):
-        objeto = bpy.data.objects.new(nombre, None)
-        objeto.matrix_world = matriz
-        bpy.context.scene.collection.objects.link(objeto)
+def ancla(nombre, matriz):
+    objeto = bpy.data.objects.new(nombre, None)
+    objeto.matrix_world = matriz
+    bpy.context.scene.collection.objects.link(objeto)
 
-    z = cuerpo.alturas(v)
-    _, frente = cuerpo.corte(v, np.array([0, 0, z["cejas"] + 0.01]), (0, 0, 1), cuerpo.aristas_tronco)
-    ancla("anchor_gorra", Matrix.Translation((frente.min(0) + frente.max(0)) / 2))
 
+def anclas_de_la_cabeza(cuerpo, v):
+    """Posición de las anclas de la gorra y de las gafas."""
+    ceja = cuerpo.alturas(v)["cejas"]
+    _, frente = cuerpo.corte(v, np.array([0, 0, ceja + 0.01]), (0, 0, 1), cuerpo.aristas_tronco)
     ojos = (cuerpo.articulacion(v, "l-eye") + cuerpo.articulacion(v, "r-eye")) / 2
     _, medio = cuerpo.corte(v, np.zeros(3), (1, 0, 0), cuerpo.aristas_tronco)
     puente = medio[np.abs(medio[:, 2] - ojos[2] - 0.006) < 0.006]
-    ancla("anchor_gafas", Matrix.Translation(puente[puente[:, 1].argmin()] * [0, 1, 1]))
+    return {
+        "anchor_gorra": (frente.min(0) + frente.max(0)) / 2,
+        "anchor_gafas": puente[puente[:, 1].argmin()] * [0, 1, 1],
+    }
+
+
+def poner_anclas(cuerpo, v):
+    for nombre, posicion in anclas_de_la_cabeza(cuerpo, v).items():
+        ancla(nombre, Matrix.Translation(posicion))
 
     # En el GLB: +Y hacia el codo y +Z hacia el dorso de la mano, donde va la esfera del reloj.
     for l, lado, s in LADOS:

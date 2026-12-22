@@ -6,7 +6,7 @@ Estado: **aprobado** · 21 de diciembre de 2026
 
 ```mermaid
 flowchart LR
-  P[privado/: fotos, medidas, escaneo] --> B[Claude Code: scripts de Blender]
+  P[privado/: fotos y medidas] --> B[Claude Code: scripts de Blender]
   B -->|maniquí, prendas, catálogo| R[(Repositorio público)]
   B -->|mi-cabeza.glb| P
   R -->|GitHub Actions a mano| W[GitHub Pages]
@@ -43,16 +43,18 @@ flowchart LR
   - La app avisa cuando la descarga ha terminado. Safari y la app instalada se descargan por separado.
 - **Publicación:** flujo de GitHub Actions lanzado a mano (`workflow_dispatch`), con GitHub Actions como origen en los ajustes de Pages. Compila desde un clon limpio, donde `privado/` no existe. Un script de Node copia `index.html` a `404.html`: recargar una ruta interna funciona, aunque la primera vez GitHub responda con código 404.
 
-## 3. Cabeza escaneada
+## 3. Mi cabeza, a partir de tres fotos
 
-**Captura (la hace otra persona):** app Scaniverse (gratuita, sin LiDAR obligatorio), luz difusa, sin gafas ni gorra, pelo lo más recogido posible, gesto neutro, sin moverse; varias vueltas a distintas alturas. Procesar **en el móvil**, no en la nube, y sin publicar el escaneo. Exportar la malla en GLB con textura a `privado/escaneo/`. Antes de escanear, comprobar que la app instalada lo permite.
+**Captura:** tres fotos de la cara a la misma distancia, con luz difusa y gesto neutro: frente, tres cuartos y perfil. Se guardan en `privado/cabeza/`, junto a `puntos.json`, que lleva los puntos marcados a mano sobre ellas (ojos, nariz, boca, orejas, contorno, línea del pelo) y la forma del peinado. El escaneo 3D se descartó: con fotos no hace falta otra persona ni otra app.
 
-**Proceso (`tools/blender/procesar_cabeza.py`):**
-1. Importar, recortar por el cuello y limpiar restos sueltos.
-2. Orientar y escalar al espacio del maniquí usando el contorno de cabeza y puntos de referencia (ojos, nariz, orejas, coronilla). Si el ajuste no convence en las imágenes, yo marco los puntos en Blender.
-3. Separar el pelo que taparía una gorra en `pelo_superior`.
-4. Reducir a unos 30 000 triángulos y textura de 2048 px. Guardar el tono de piel dentro del GLB; la app lo aplica al maniquí al importar. El maniquí público no cambia.
-5. Guardar en `privado/salida/mi-cabeza.glb` (≤ 10 MB).
+**Proceso (`tools/blender/procesar_cabeza.py` y el paquete `tools/blender/cabeza/`):**
+1. Ajustar a la vez la posición de las tres cámaras y los controles faciales de MPFB para que la cabeza del maniquí pase por los puntos. El borde del cuello no se mueve, así que encaja con el maniquí.
+2. Proyectar las fotos sobre la malla, igualar su luz y mezclarlas en una textura de 2048 px.
+3. Generar los ojos, las pestañas y el pelo: un volumen con el pelo de las fotos y mechones con transparencia. El que taparía una gorra va en `pelo_superior`.
+4. Guardar el tono de piel dentro del GLB; la app lo aplica al maniquí al importar. El maniquí público no cambia.
+5. Guardar en `privado/salida/mi-cabeza.glb` (≤ 10 MB y menos de 100 000 triángulos) y dejar en `privado/salida/revision/` las imágenes junto a las fotos y con gorra y gafas de prueba.
+
+**Límites:** las fotos no enseñan la nuca ni el lateral izquierdo. La nuca es una estimación y el lateral izquierdo es el derecho reflejado.
 
 ## 4. Contrato de modelos
 
@@ -64,7 +66,7 @@ Sin esto las piezas no encajan. Un test abre cada GLB y comprueba nodos, unidade
 - **Ropa y calzado:** modelados en el espacio del maniquí, sin transformaciones pendientes. Declaran en `hides` las zonas que tapan por completo.
 - **Zonas de prenda:** los superiores se parten en `prenda_torso`, `prenda_manga_izq` y `prenda_manga_der`; los inferiores, en `prenda_cadera`, `prenda_pernera_izq` y `prenda_pernera_der`; los de cuerpo entero usan las que tengan de ambos grupos. El `hides` de una prenda exterior puede incluir estas zonas además de las del cuerpo.
 - **Mangas largas:** terminan antes del ancla de la muñeca, para dejar sitio al reloj y la pulsera.
-- **Gorras, gafas, relojes y pulseras:** modelados respecto a su ancla.
+- **Gorras, gafas, relojes y pulseras:** modelados respecto a su ancla. El borde de las gorras baja hacia la nuca, porque el pelo que queda por debajo sigue visible.
 - **Mi cabeza:** nodos `cabeza` y `pelo_superior`, el tono de piel (`tono_piel` en `extras`) y sus propias `anchor_gorra` y `anchor_gafas`, que sustituyen a las del maniquí (posición y escala).
 - El suelo del visor se coloca en el punto más bajo de lo visible, para que las suelas no se hundan.
 
@@ -99,8 +101,8 @@ docs/
 | Riesgo | Mitigación |
 |---|---|
 | El 3D no carga bien bajo el `baseUrl` o sin conexión | Se prueba en T2 con un modelo de ejemplo, antes de modelar |
-| El escaneo sale mal, sobre todo el pelo | Repetir con mejor luz; retocar en Blender; gorra o pelo recogido |
-| Se nota la unión del cuello | La cabeza solapa unos centímetros el cuello; revisar en T4 |
+| La cabeza no se parece, sobre todo el pelo | Corregir los puntos de `puntos.json` o repetir las fotos con mejor luz |
+| Se nota la unión del cuello | La cabeza comparte el borde y las normales del maniquí, y su textura acaba en el tono de piel que la app le aplica |
 | Las prendas se atraviesan | `hides` por zona del cuerpo y de la prenda de debajo, separación por capas y prueba de conjunto en T5 |
 | Publicar algo personal | Todo en `privado/`, compilación desde un clon limpio, revisión antes de cada push |
 | iOS borra los datos | App instalada, `persist()` y copia de seguridad |

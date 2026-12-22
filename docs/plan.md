@@ -15,7 +15,7 @@ Cada tarea: plan corto, test, implementación, verificación y commit. **Tú** =
 | # | Tarea | Quién | Hecho cuando |
 |---|---|---|---|
 | T3 | Maniquí con mis proporciones | Claude Code | Imágenes de frente, lado y espalda aprobadas; contrato comprobado por test |
-| T4 | Mi cabeza a partir del escaneo | Tú + Claude Code | Imágenes aprobadas, con y sin gorra y gafas de prueba |
+| T4 | Mi cabeza a partir de tres fotos | Tú + Claude Code | Imágenes aprobadas, con y sin gorra y gafas de prueba |
 | T5 | Camiseta, sudadera, pantalón, chaqueta, zapatillas, gorra, gafas y reloj | Claude Code | Conjunto desde cuatro ángulos sin cruces apreciables, también con sudadera bajo la chaqueta y reloj con manga larga |
 
 **Punto de decisión tras T5:** si el parecido no basta, se ajusta antes de seguir.

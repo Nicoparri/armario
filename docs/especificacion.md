@@ -12,7 +12,7 @@ Vestir un maniquí 3D con mis proporciones y mi cara con las prendas reales de m
 |---|---|
 | Plataforma | Web instalable (PWA). Sin app nativa, sin App Store y sin licencia de Apple |
 | Modelos 3D | Los crea Claude Code (modelo Opus) con scripts de Blender, a partir de fotos y medidas |
-| Cara | Escaneo 3D hecho y procesado en el móvil. El archivo no se publica: se queda en mis dispositivos y se importa en la app |
+| Cara | Modelo 3D hecho en el portátil a partir de tres fotos. El archivo no se publica: se queda en mis dispositivos y se importa en la app |
 | Fotos e imágenes personales | Claude Code puede verlas para modelar y revisar, lo que las envía a Anthropic. No van a ningún otro servicio |
 | Web pública | Maniquí con mis proporciones, sin mi cara ni mi tono de piel. Acepto que del modelo se pueden deducir mis medidas |
 | Catálogo | De 10 a 30 artículos, incluidos en la app |
@@ -107,14 +107,14 @@ Cada artículo tiene: identificador, nombre, categoría, color (de 1 a 3), tempo
 
 - **`medidas.json`:** altura, pecho, cintura, cadera, hombros (de hueso a hueso, por la espalda), largo de brazo y de pierna, contorno de cabeza, largo de pie o talla, contorno de muñeca.
 - **Cuerpo:** fotos de frente, lado y espalda con ropa ajustada.
-- **Cabeza:** escaneo 3D (ver `docs/arquitectura.md`, apartado 3).
+- **Cabeza:** fotos de la cara de frente, tres cuartos y perfil (ver `docs/arquitectura.md`, apartado 3).
 - **Ropa:** foto en plano por delante y por detrás, primer plano del tejido, largo y ancho.
 - **Calzado:** fotos de lado, frente, arriba y suela de una zapatilla.
 - **Accesorios:** fotos de frente y de lado, detalle y medidas principales.
 
 ## 8. Alcance realista
 
-Las prendas se reconocerán por corte, color y estampado, con una caída fija. La cara del escaneo será mucho más parecida que un modelado desde fotos, pero el pelo suele salir peor que el resto y puede necesitar retoque. Se valida con imágenes antes de construir la app.
+Las prendas se reconocerán por corte, color y estampado, con una caída fija. La cara se reconoce porque lleva la textura de las fotos; el pelo es una aproximación, y la nuca y el lateral izquierdo no salen en ellas. Se valida con imágenes antes de construir la app.
 
 ## 9. Supuestos (corrígelos si no encajan)
 

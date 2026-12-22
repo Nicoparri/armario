@@ -8,6 +8,7 @@ type Nodo = {
   rotation?: number[];
   scale?: Vector;
   matrix?: number[];
+  extras?: Record<string, unknown>;
   children?: number[];
 };
 type Gltf = {
