@@ -1,77 +1,170 @@
-import { Canvas, useThree } from '@react-three/fiber';
-import { Component, Suspense, useEffect, useState, type ReactNode } from 'react';
-import { StyleSheet, Text, View, type ColorValue } from 'react-native';
-import { Box3, NeutralToneMapping, type PerspectiveCamera } from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Component, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
+import { NeutralToneMapping, type PerspectiveCamera } from 'three';
 
-import { encuadrar } from './encuadre';
+import { Boton } from '@/components/boton';
+import type { Papel } from '@/theme/papel';
+import { enfocarTitulo } from '@/utils/foco';
+import { cargarAvatar, componer, medirApoyo, urlsDe, type Avatar, type AvatarCargado } from './avatar';
+import { FondoDePapel, SombraDeContacto } from './escenografia';
 import { Estudio } from './estudio';
-import { useModelo } from './modelo';
+import { escucharGestos } from './gestos';
+import { Mirador } from './mirador';
+import { cerrarSobrantes, precargar } from './modelos';
+import { CAMPO_DE_VISION } from './orbita';
+import estilos from './visor.module.css';
 
 type Props = {
-  /** Dirección del GLB: de `rutaPublica` o de un archivo importado. */
-  modelo: string;
-  colorTexto: ColorValue;
-  colorFondo: ColorValue;
+  avatar: Avatar;
+  papel: Papel;
+  /** Descripción para lectores de pantalla. */
+  etiqueta: string;
+  /** Al cambiar, la cámara vuelve a la vista inicial. */
+  reinicios: number;
+  sinMovimiento: boolean;
+  /** Modelos que conviene tener abiertos antes de que se pidan. */
+  siguientes: string[];
+  /** Recibe los identificadores de las piezas que no se han podido cargar. */
+  alFallar: (ids: string[]) => void;
 };
 
-export function Visor({ modelo, colorTexto, colorFondo }: Props) {
+export function Visor(props: Props) {
   const [montaje, setMontaje] = useState(0);
-  const aviso = (texto: string) => (
-    <View style={styles.aviso}>
-      <Text style={{ color: colorTexto }}>{texto}</Text>
-    </View>
-  );
+  const { cargado, fallo, reintentar } = useAvatarCargado(props.avatar, props.alFallar);
+  const [mirador] = useState(() => new Mirador());
+  const zona = useRef<HTMLDivElement>(null);
+  usePrecarga(props.siguientes, cargado !== null);
+
+  if (fallo && !cargado) {
+    return <Fallo alReintentar={reintentar}>No se ha podido cargar el avatar.</Fallo>;
+  }
 
   return (
-    <View style={styles.visor} role="img" aria-label="Modelo 3D. Arrastra para girarlo.">
-      <CapturaErrores key={modelo} alternativa={aviso('No se ha podido mostrar el modelo.')}>
-        <Suspense fallback={aviso('Cargando modelo…')}>
-          <Precarga modelo={modelo} />
-          <Canvas
-            key={montaje}
-            dpr={[1, 2]}
-            frameloop="demand"
-            camera={{ fov: 25 }}
-            // Opaco: si no, la página se vería a través del borde suavizado del pelo.
-            gl={{ alpha: false, toneMapping: NeutralToneMapping }}
-          >
-            <color attach="background" args={[String(colorFondo)]} />
-            <Estudio />
-            <Modelo modelo={modelo} />
-            <VigilarContexto alPerderlo={() => setMontaje((n) => n + 1)} />
-          </Canvas>
-        </Suspense>
-      </CapturaErrores>
-    </View>
+    <CapturaErrores>
+      {!cargado && (
+        <p className={estilos.aviso} role="status">
+          Preparando el avatar…
+        </p>
+      )}
+      <div
+        ref={zona}
+        className={estilos.zona}
+        data-listo={cargado !== null}
+        role="application"
+        aria-roledescription="avatar 3D"
+        aria-label={props.etiqueta}
+        tabIndex={0}
+      >
+        <Canvas
+          key={montaje}
+          dpr={[1, 2]}
+          frameloop="demand"
+          shadows="percentage"
+          resize={{ scroll: false, debounce: 0 }}
+          camera={{ fov: CAMPO_DE_VISION }}
+          // Opaco: si no, la página se vería a través del borde suavizado del pelo.
+          gl={{ alpha: false, toneMapping: NeutralToneMapping }}
+        >
+          <Estudio />
+          <Escena {...props} cargado={cargado} mirador={mirador} zona={zona} />
+          <VigilarContexto alPerderlo={() => setMontaje((n) => n + 1)} />
+        </Canvas>
+      </div>
+    </CapturaErrores>
   );
 }
 
-/** Suspende fuera del lienzo para que «Cargando» y los errores se vean como texto normal. */
-function Precarga({ modelo }: { modelo: string }) {
-  useModelo(modelo);
-  return null;
-}
-
-/** Muestra el modelo encuadrado de frente y permite girarlo y acercarlo. */
-function Modelo({ modelo }: { modelo: string }) {
-  const escena = useModelo(modelo);
-  const leerEstado = useThree((estado) => estado.get);
+/** Mantiene lo anterior hasta que todo lo nuevo está cargado: al cambiar de prenda nada parpadea. */
+function useAvatarCargado(avatar: Avatar, alFallar: Props['alFallar']) {
+  const [intento, setIntento] = useState(0);
+  const [cargado, setCargado] = useState<AvatarCargado | null>(null);
+  const [fallo, setFallo] = useState(false);
+  const avisar = useEffectEvent(alFallar);
 
   useEffect(() => {
-    const { camera, gl, invalidate } = leerEstado();
-    const controles = new OrbitControls(camera, gl.domElement);
-    controles.enablePan = false;
-    controles.addEventListener('change', () => invalidate());
-    controles.target.copy(encuadrar(camera as PerspectiveCamera, new Box3().setFromObject(escena)));
-    controles.minDistance = controles.getDistance() / 6;
-    controles.maxDistance = controles.getDistance() * 1.5;
-    controles.update();
-    invalidate();
-    return () => controles.dispose();
-  }, [escena, leerEstado]);
+    let vigente = true;
+    cargarAvatar(avatar).then(
+      (resultado) => {
+        if (!vigente) return;
+        setCargado(resultado.cargado);
+        setFallo(false);
+        if (resultado.fallos.length) avisar(resultado.fallos);
+      },
+      () => {
+        if (vigente) setFallo(true);
+      },
+    );
+    return () => {
+      vigente = false;
+    };
+  }, [avatar, intento]);
 
-  return <primitive object={escena} />;
+  const reintentar = () => {
+    setFallo(false);
+    setIntento((n) => n + 1);
+  };
+  return { cargado, fallo, reintentar };
+}
+
+function usePrecarga(urls: string[], listo: boolean) {
+  useEffect(() => {
+    if (!listo) return;
+    const cancelacion = new AbortController();
+    precargar(urls, cancelacion.signal);
+    return () => cancelacion.abort();
+  }, [urls, listo]);
+}
+
+type PropsEscena = Props & {
+  cargado: AvatarCargado | null;
+  mirador: Mirador;
+  zona: React.RefObject<HTMLDivElement | null>;
+};
+
+function Escena({ cargado, papel, reinicios, sinMovimiento, mirador, zona }: PropsEscena) {
+  const escena = useThree((estado) => estado.scene);
+  const invalidar = useThree((estado) => estado.invalidate);
+  const [fondo] = useState(() => new FondoDePapel());
+  const [sombra] = useState(() => new SombraDeContacto());
+
+  useEffect(() => {
+    if (!cargado) return;
+    const figura = componer(cargado);
+    sombra.colocar(medirApoyo(figura));
+    escena.add(figura, sombra);
+    cerrarSobrantes(urlsDe(cargado.avatar));
+    invalidar();
+    return () => {
+      escena.remove(figura, sombra);
+    };
+  }, [cargado, escena, invalidar, sombra]);
+
+  useEffect(() => {
+    fondo.poner(papel);
+    invalidar();
+  }, [fondo, papel, invalidar]);
+
+  useEffect(() => {
+    if (!zona.current) return;
+    return escucharGestos(zona.current, mirador, () => invalidar());
+  }, [zona, mirador, invalidar]);
+
+  useEffect(() => {
+    mirador.atender(reinicios);
+    invalidar();
+  }, [mirador, reinicios, invalidar]);
+
+  useFrame(({ camera, size, invalidate }, delta) => {
+    // Tras un rato en reposo el primer intervalo es enorme y daría un salto.
+    const segundos = Math.min(delta, 1 / 30);
+    const aspecto = size.width / size.height;
+    const gira = mirador.avanzar(camera as PerspectiveCamera, aspecto, segundos, sinMovimiento);
+    const pinta = fondo.avanzar(aspecto, segundos, sinMovimiento);
+    if (gira || pinta) invalidate();
+    // Antes que las luces, que siguen a la cámara.
+  }, -1);
+
+  return <primitive object={fondo} />;
 }
 
 /** iOS puede descartar el contexto WebGL en segundo plano: se vuelve a montar el lienzo al volver. */
@@ -98,10 +191,24 @@ function VigilarContexto({ alPerderlo }: { alPerderlo: () => void }) {
   return null;
 }
 
-class CapturaErrores extends Component<
-  { alternativa: ReactNode; children: ReactNode },
-  { fallo: boolean }
-> {
+function Fallo({ children, alReintentar }: { children: ReactNode; alReintentar: () => void }) {
+  return (
+    <div className={estilos.aviso} role="alert">
+      <p>{children}</p>
+      <Boton
+        onClick={() => {
+          enfocarTitulo();
+          alReintentar();
+        }}
+      >
+        Reintentar
+      </Boton>
+    </div>
+  );
+}
+
+/** WebGL puede fallar solo un momento, por ejemplo con el equipo saturado. */
+class CapturaErrores extends Component<{ children: ReactNode }, { fallo: boolean }> {
   state = { fallo: false };
 
   static getDerivedStateFromError() {
@@ -109,11 +216,11 @@ class CapturaErrores extends Component<
   }
 
   render() {
-    return this.state.fallo ? this.props.alternativa : this.props.children;
+    if (!this.state.fallo) return this.props.children;
+    return (
+      <Fallo alReintentar={() => this.setState({ fallo: false })}>
+        No se ha podido mostrar el avatar en 3D.
+      </Fallo>
+    );
   }
 }
-
-const styles = StyleSheet.create({
-  visor: { flex: 1, alignSelf: 'stretch' },
-  aviso: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-});

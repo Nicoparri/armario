@@ -1,0 +1,114 @@
+.cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--e2) var(--e4);
+  min-height: 4.25rem;
+  padding: var(--e3) var(--e4) 0;
+}
+
+.cabecera div {
+  /* Con el texto muy ampliado, «Guardar» baja de línea antes que recortar el título. */
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+.cabecera h1 {
+  /* Sin esto, el recorte se come la parte baja de «g», «p» y «¿». */
+  padding-bottom: 0.15em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cabecera p {
+  font-size: var(--texto-s);
+  color: var(--tinta-suave);
+}
+
+/* Móvil: todo el armario en una fila que se recorre con el pulgar. */
+.riel {
+  display: flex;
+  gap: var(--e4);
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding: var(--e3) var(--e4) var(--e2);
+}
+
+.riel::-webkit-scrollbar {
+  display: none;
+}
+
+.grupo {
+  flex: none;
+}
+
+.grupo h2 {
+  position: sticky;
+  left: 0;
+  width: max-content;
+  margin-bottom: var(--e1);
+  font-size: var(--texto-s);
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--tinta-suave);
+}
+
+.grupo ul {
+  display: flex;
+  gap: var(--e2);
+}
+
+.grupo li {
+  width: clamp(4rem, 19.5vw, 6rem);
+}
+
+/* En la fila no cabe el nombre: sigue estando para lectores de pantalla. */
+.grupo li button > :last-child {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (min-width: 45rem), (min-width: 35rem) and (max-height: 30rem) {
+  .cabecera {
+    padding: var(--e4) var(--e5) var(--e2);
+  }
+
+  .riel {
+    flex-wrap: wrap;
+    gap: var(--e5) var(--e3);
+    overflow: visible;
+    padding: var(--e3) var(--e5) var(--e6);
+  }
+
+  .grupo {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .grupo h2 {
+    position: static;
+    margin-bottom: var(--e2);
+  }
+
+  .grupo ul {
+    flex-wrap: wrap;
+    gap: var(--e4) var(--e3);
+  }
+
+  .grupo li {
+    width: clamp(7rem, 10vw, 8.75rem);
+  }
+
+  .grupo li button > :last-child {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+}

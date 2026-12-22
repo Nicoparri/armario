@@ -1,0 +1,17 @@
+.otro summary {
+  display: grid;
+  place-items: center;
+  min-height: var(--toque);
+  border-radius: var(--radio-boton);
+  font-weight: 550;
+  cursor: pointer;
+  list-style: none;
+}
+
+.otro summary::-webkit-details-marker {
+  display: none;
+}
+
+.otro[open] summary {
+  margin-bottom: var(--e2);
+}

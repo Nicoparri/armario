@@ -1,0 +1,93 @@
+.ficha {
+  display: grid;
+  align-content: start;
+  gap: var(--e2);
+  width: 100%;
+  text-align: left;
+}
+
+.papel {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  border-radius: var(--radio-papel);
+  background: var(--ficha);
+  box-shadow: inset 0 0 0 0 var(--tinta);
+  transition:
+    background-color var(--medio) var(--curva),
+    box-shadow var(--rapido) var(--curva);
+}
+
+.papel img {
+  width: 100%;
+  height: 100%;
+  padding: 6%;
+  object-fit: contain;
+  transition: transform var(--medio) var(--curva);
+}
+
+.ficha:active img {
+  transform: scale(0.94);
+}
+
+.ficha[aria-pressed='true'] .papel {
+  box-shadow: inset 0 0 0 2px var(--tinta);
+}
+
+/* La marca se dibuja al ponerse la prenda. */
+.marca {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 1.625rem;
+  height: 1.625rem;
+  background: var(--tinta);
+  color: var(--superficie);
+  font-size: 0.8125rem;
+  border-radius: 0 var(--radio-papel);
+  opacity: 0;
+  transform: translate(25%, -25%);
+  transition:
+    opacity var(--rapido) var(--curva),
+    transform var(--medio) var(--curva);
+}
+
+.ficha[aria-pressed='true'] .marca {
+  opacity: 1;
+  transform: none;
+}
+
+/* Puesta, pero todavía descargándose: el avatar aún no la lleva. */
+.ficha[aria-busy='true'] .marca {
+  animation: latir calc(2 * var(--lento)) ease-in-out infinite alternate;
+}
+
+.ficha[aria-busy='true'] img {
+  opacity: 0.45;
+}
+
+@keyframes latir {
+  to {
+    opacity: 0.25;
+  }
+}
+
+.nombre {
+  font-size: var(--texto-s);
+  line-height: 1.3;
+  color: var(--tinta-suave);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.ficha[aria-pressed='true'] .nombre {
+  color: var(--tinta);
+}
+
+@media (hover: hover) {
+  .ficha:hover .nombre {
+    color: var(--tinta);
+  }
+}

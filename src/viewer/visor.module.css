@@ -1,0 +1,38 @@
+.zona {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: opacity var(--lento) var(--curva);
+}
+
+.zona[data-listo='true'] {
+  opacity: 1;
+}
+
+.zona:active {
+  cursor: grabbing;
+}
+
+.zona:focus-visible {
+  outline: 2px solid var(--tinta);
+  outline-offset: -6px;
+}
+
+.aviso {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--e3);
+  margin: 0;
+  padding: var(--e5);
+  text-align: center;
+  text-wrap: balance;
+}

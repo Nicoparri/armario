@@ -1,0 +1,89 @@
+.conjunto {
+  position: relative;
+  /* Las prendas se solapan entre ellas, no con lo que la carta ponga encima. */
+  isolation: isolate;
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 4 / 5;
+  border-radius: var(--radio-papel);
+  background: radial-gradient(
+    circle at 50% 42%,
+    color-mix(in srgb, var(--ficha) 50%, white),
+    var(--ficha) 85%
+  );
+}
+
+.conjunto img {
+  position: absolute;
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+
+.conjunto [data-hueco='superior'] {
+  top: 3%;
+  left: 2%;
+  width: 62%;
+  z-index: 1;
+}
+
+.conjunto [data-hueco='exterior'] {
+  top: 2%;
+  left: 0;
+  width: 66%;
+  z-index: 2;
+}
+
+/* Bajo una prenda exterior, la interior asoma al lado. */
+.conjunto:has([data-hueco='exterior']) [data-hueco='superior'] {
+  left: 46%;
+  width: 50%;
+}
+
+.conjunto [data-hueco='cuerpo'] {
+  top: 5%;
+  left: 10%;
+  width: 80%;
+}
+
+.conjunto [data-hueco='inferior'] {
+  right: -2%;
+  bottom: 3%;
+  width: 70%;
+}
+
+.conjunto [data-hueco='calzado'] {
+  bottom: 5%;
+  left: 5%;
+  width: 40%;
+  z-index: 1;
+}
+
+.conjunto [data-hueco='cabeza'] {
+  top: 3%;
+  right: 5%;
+  width: 28%;
+}
+
+.conjunto [data-hueco='cara'] {
+  top: 24%;
+  right: 6%;
+  width: 24%;
+}
+
+.conjunto [data-hueco='muneca_izq'] {
+  top: 54%;
+  left: 6%;
+  width: 17%;
+}
+
+.conjunto [data-hueco='muneca_der'] {
+  top: 54%;
+  left: 24%;
+  width: 17%;
+}
+
+.conjunto[data-solo='true'] img {
+  inset: 0;
+  width: 78%;
+  margin: auto;
+}

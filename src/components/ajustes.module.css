@@ -1,0 +1,13 @@
+.acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e2);
+}
+
+.error[role='alert'] {
+  color: var(--peligro);
+}
+
+.archivo {
+  white-space: nowrap;
+}

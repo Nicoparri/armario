@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import app from '../../app.json';
+import paquete from '../../package.json';
 
 const base = `${app.expo.experiments.baseUrl}/`;
 const html = readFileSync('public/index.html', 'utf8');
@@ -22,4 +23,8 @@ describe('prefijo de publicación', () => {
       expect(existsSync(`public/${ruta.slice(base.length)}`)).toBe(true);
     }
   });
+});
+
+it('la versión que muestra la app es la del paquete', () => {
+  expect(app.expo.version).toBe(paquete.version);
 });

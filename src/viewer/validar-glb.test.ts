@@ -1,55 +1,63 @@
 /** @jest-environment node */
-import { readFileSync } from 'node:fs';
-import { TAMANO_MAXIMO, validarGlb } from './validar-glb';
+import { existsSync, readFileSync } from 'node:fs';
+import { crearCabeza, crearGlb, NODOS_CABEZA } from './glb-de-prueba';
+import { TAMANO_MAXIMO, validarCabeza } from './validar-glb';
 
-function crearGlb(json: object, { version = 2, sobra = 0 } = {}): ArrayBuffer {
-  let texto = JSON.stringify(json);
-  while (texto.length % 4) texto += ' ';
-  const datos = new ArrayBuffer(20 + texto.length + sobra);
-  const vista = new DataView(datos);
-  vista.setUint32(0, 0x46546c67, true);
-  vista.setUint32(4, version, true);
-  vista.setUint32(8, 20 + texto.length, true);
-  vista.setUint32(12, texto.length, true);
-  vista.setUint32(16, 0x4e4f534a, true);
-  for (let i = 0; i < texto.length; i++) vista.setUint8(20 + i, texto.charCodeAt(i));
-  return datos;
-}
+const abrir = (ruta: string) => new Uint8Array(readFileSync(ruta)).buffer;
+const sin = (nombre: string) =>
+  crearGlb({ nodes: NODOS_CABEZA.filter(({ name }) => name !== nombre) });
 
-describe('validarGlb', () => {
-  it('acepta el modelo de ejemplo', () => {
-    const archivo = readFileSync('public/models/ejemplo.glb');
-    const datos = new Uint8Array(archivo).buffer;
-    expect(validarGlb(datos)).toBeNull();
+describe('validarCabeza', () => {
+  it('acepta una cabeza que cumple el contrato', () => {
+    expect(validarCabeza(crearCabeza())).toBeNull();
+  });
+
+  // El archivo es privado: solo se comprueba en local.
+  const real = 'privado/salida/mi-cabeza.glb';
+  (existsSync(real) ? it : it.skip)('acepta la cabeza real', () => {
+    expect(validarCabeza(abrir(real))).toBeNull();
   });
 
   it.each([
     ['vacío', new ArrayBuffer(0)],
     ['que no es GLB', new Uint8Array(64).fill(65).buffer],
     ['de otra versión', crearGlb({}, { version: 1 })],
-    ['cortado', crearGlb({ scenes: [] }).slice(0, 22)],
+    ['cortado', crearCabeza().slice(0, 22)],
     ['con bytes de más', crearGlb({}, { sobra: 8 })],
+    ['sin lista de nodos', crearGlb({ nodes: null })],
+    ['con un nodo nulo', crearGlb({ nodes: [null] })],
+    ['con una dirección que no es texto', crearGlb({ buffers: [{ uri: 5 }] })],
   ])('rechaza un archivo %s', (_caso, datos) => {
-    expect(validarGlb(datos)).toMatch(/GLB/);
+    expect(validarCabeza(datos)).toMatch(/GLB/);
   });
 
   it('rechaza lo que obligaría a descargar algo', () => {
-    expect(validarGlb(crearGlb({ images: [{ uri: 'https://ejemplo.org/a.png' }] }))).toMatch(/fuera/);
-    expect(validarGlb(crearGlb({ buffers: [{ uri: 'datos.bin' }] }))).toMatch(/fuera/);
-    expect(
-      validarGlb(crearGlb({ extensionsRequired: ['KHR_draco_mesh_compression'] })),
-    ).toMatch(/Draco/);
+    const externo = (json: object) => validarCabeza(crearGlb({ nodes: NODOS_CABEZA, ...json }));
+    expect(externo({ images: [{ uri: 'https://ejemplo.org/a.png' }] })).toMatch(/fuera/);
+    expect(externo({ buffers: [{ uri: 'datos.bin' }] })).toMatch(/fuera/);
+    expect(externo({ extensionsRequired: ['KHR_draco_mesh_compression'] })).toMatch(/Draco/);
   });
 
   it('rechaza un segundo bloque JSON, que el cargador leería en lugar del primero', () => {
-    const limpio = new Uint8Array(crearGlb({ scenes: [] }));
+    const limpio = new Uint8Array(crearCabeza());
     const externo = new Uint8Array(crearGlb({ images: [{ uri: 'https://ejemplo.org/a.png' }] }));
     const unido = new Uint8Array([...limpio, ...externo.slice(12)]);
     new DataView(unido.buffer).setUint32(8, unido.length, true);
-    expect(validarGlb(unido.buffer)).toMatch(/GLB/);
+    expect(validarCabeza(unido.buffer)).toMatch(/GLB/);
   });
 
   it('rechaza un archivo demasiado grande', () => {
-    expect(validarGlb(new ArrayBuffer(TAMANO_MAXIMO + 1))).toMatch(/10 MB/);
+    expect(validarCabeza(new ArrayBuffer(TAMANO_MAXIMO + 1))).toMatch(/10 MB/);
+  });
+
+  it('dice qué pieza falta cuando es otro modelo', () => {
+    expect(validarCabeza(abrir('public/models/maniqui.glb'))).toMatch(/Le falta: pelo_superior\./);
+    for (const { name } of NODOS_CABEZA) expect(validarCabeza(sin(name))).toContain(name);
+  });
+
+  it.each([[undefined], ['marrón'], ['#fff'], [12]])('rechaza el tono de piel %s', (tono_piel) => {
+    const [cabeza, ...resto] = NODOS_CABEZA;
+    const nodes = [{ ...cabeza, extras: { tono_piel } }, ...resto];
+    expect(validarCabeza(crearGlb({ nodes }))).toMatch(/tono de piel/);
   });
 });

@@ -1,27 +1,40 @@
-import { Pressable, StyleSheet, Text } from 'react-native';
+import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
-type Props = { texto: string; onPress: () => void };
+import estilos from './boton.module.css';
+import { Icono } from './icono';
 
-export function Boton({ texto, onPress }: Props) {
+type Base = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'className' | 'type'>;
+
+type Props = Base & {
+  /** `principal`: la acción de la pantalla. `peligro`: borra algo. */
+  tipo?: 'principal' | 'normal' | 'peligro';
+  /** Dentro de un formulario, lo envía. */
+  enviar?: boolean;
+  /** No responde mientras termina lo que ha empezado. A diferencia de `disabled`, conserva el foco. */
+  ocupado?: boolean;
+  children: ReactNode;
+};
+
+export function Boton({ tipo = 'normal', enviar, ocupado, onClick, children, ...resto }: Props) {
   return (
-    <Pressable
-      role="button"
-      onPress={onPress}
-      style={({ pressed }) => [styles.boton, pressed && styles.pulsado]}
+    <button
+      {...resto}
+      type={enviar ? 'submit' : 'button'}
+      className={`${estilos.boton} ${estilos[tipo]}`}
+      aria-disabled={ocupado || undefined}
+      onClick={ocupado ? (evento) => evento.preventDefault() : onClick}
     >
-      <Text style={styles.texto}>{texto}</Text>
-    </Pressable>
+      {children}
+    </button>
   );
 }
 
-const styles = StyleSheet.create({
-  boton: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: 20,
-    borderRadius: 22,
-    backgroundColor: '#3b4256',
-  },
-  pulsado: { opacity: 0.7 },
-  texto: { color: '#ffffff', fontSize: 16, fontWeight: '600' },
-});
+type PropsIcono = Base & { icono: Parameters<typeof Icono>[0]['nombre']; etiqueta: string };
+
+export function BotonIcono({ icono, etiqueta, ...resto }: PropsIcono) {
+  return (
+    <button {...resto} type="button" className={estilos.redondo} aria-label={etiqueta} title={etiqueta}>
+      <Icono nombre={icono} />
+    </button>
+  );
+}

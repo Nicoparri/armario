@@ -1,12 +1,19 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
-import { useColorScheme } from 'react-native';
+import '@/theme/global.css';
+
+import { Slot } from 'expo-router';
+import { useEffect } from 'react';
+
+import { Marco } from '@/components/marco';
+import { iniciar } from '@/estado/inicio';
 
 export default function Layout() {
-  const tema = useColorScheme() === 'dark' ? DarkTheme : DefaultTheme;
+  useEffect(() => {
+    iniciar();
+  }, []);
 
   return (
-    <ThemeProvider value={tema}>
-      <Stack screenOptions={{ headerShown: false }} />
-    </ThemeProvider>
+    <Marco>
+      <Slot />
+    </Marco>
   );
 }

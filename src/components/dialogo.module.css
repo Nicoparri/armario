@@ -1,0 +1,77 @@
+.dialogo {
+  width: min(100%, 26rem);
+  max-width: none;
+  max-height: calc(100dvh - var(--e6) - env(safe-area-inset-top));
+  margin: auto auto 0;
+  padding: 0;
+  border: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radio-hoja) var(--radio-hoja) 0 0;
+  background: var(--superficie);
+  color: var(--tinta);
+  animation: subir var(--medio) var(--curva);
+}
+
+.dialogo::backdrop {
+  background: var(--velo);
+  animation: aparecer var(--medio) var(--curva);
+}
+
+.hoja {
+  display: grid;
+  gap: var(--e4);
+  padding: var(--e4) var(--e4) calc(var(--e5) + env(safe-area-inset-bottom));
+}
+
+.cabecera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--e3);
+  padding-left: var(--e1);
+}
+
+.cabecera h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hoja > [role='alert'] {
+  color: var(--peligro);
+}
+
+.dialogo[data-con-teclado='true'] {
+  width: min(100% - 2 * var(--e4), 26rem);
+  margin: calc(env(safe-area-inset-top) + var(--e5)) auto auto;
+  border-radius: var(--radio-hoja);
+}
+
+.dialogo[data-con-teclado='true'] .hoja {
+  padding-bottom: var(--e4);
+}
+
+@media (min-width: 45rem), (min-width: 35rem) and (max-height: 30rem) {
+  .dialogo,
+  .dialogo[data-con-teclado='true'] {
+    margin: auto;
+    border-radius: var(--radio-hoja);
+  }
+
+  .hoja {
+    padding-bottom: var(--e4);
+  }
+}
+
+@keyframes subir {
+  from {
+    transform: translateY(1.5rem);
+    opacity: 0;
+  }
+}
+
+@keyframes aparecer {
+  from {
+    opacity: 0;
+  }
+}

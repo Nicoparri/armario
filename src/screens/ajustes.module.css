@@ -1,0 +1,78 @@
+.pantalla {
+  max-width: 34rem;
+  padding: var(--e4) var(--e4) var(--e6);
+}
+
+.apartado {
+  display: grid;
+  justify-items: start;
+  gap: var(--e3);
+  padding-top: var(--e6);
+}
+
+.pantalla h1 + .apartado {
+  padding-top: var(--e5);
+}
+
+.apartado p,
+.apartado ol {
+  max-width: 60ch;
+  color: var(--tinta-suave);
+  text-wrap: pretty;
+  /* El nombre del archivo puede ser muy largo y no tener espacios. */
+  overflow-wrap: anywhere;
+}
+
+.pasos {
+  display: grid;
+  gap: var(--e2);
+  counter-reset: paso;
+}
+
+.pasos li {
+  display: grid;
+  grid-template-columns: 1.5rem 1fr;
+  color: var(--tinta);
+}
+
+.pasos li::before {
+  content: counter(paso);
+  counter-increment: paso;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pasos svg {
+  display: inline-block;
+  vertical-align: -0.3em;
+}
+
+.offline {
+  display: flex;
+  align-items: baseline;
+  gap: var(--e2);
+}
+
+/* Relleno cuando ya se puede usar sin conexión; hueco mientras no. */
+.offline::before {
+  content: '';
+  flex: none;
+  width: 0.5625rem;
+  height: 0.5625rem;
+  border: 2px solid var(--tinta);
+  border-radius: var(--radio-boton);
+}
+
+.offline[data-estado='lista'] {
+  color: var(--tinta);
+}
+
+.offline[data-estado='lista']::before {
+  background: var(--tinta);
+}
+
+@media (min-width: 45rem), (min-width: 35rem) and (max-height: 30rem) {
+  .pantalla {
+    padding: var(--e4) var(--e5) var(--e6);
+  }
+}

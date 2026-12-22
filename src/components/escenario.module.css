@@ -1,0 +1,33 @@
+.escenario {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  transition: background-color var(--lento) var(--curva);
+}
+
+.espera {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  padding: var(--e5);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.controles {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + var(--e3));
+  right: calc(env(safe-area-inset-right) + var(--e3));
+  display: grid;
+  gap: var(--e2);
+}
+
+.controles button {
+  background: color-mix(in srgb, var(--superficie) 72%, transparent);
+}
+
+.controles button:hover {
+  background: var(--superficie);
+}

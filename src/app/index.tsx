@@ -1,5 +1,1 @@
-import { Prueba } from '@/screens/prueba';
-
-export default function Inicio() {
-  return <Prueba />;
-}
+export { Vestidor as default } from '@/screens/vestidor';

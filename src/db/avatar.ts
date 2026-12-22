@@ -1,43 +1,20 @@
-import { openDB, type DBSchema } from 'idb';
+import { validarCabeza } from '@/viewer/validar-glb';
+import { base } from './base';
 
-export type ArchivoImportado = { nombre: string; datos: ArrayBuffer };
+export type ArchivoCabeza = { nombre: string; datos: ArrayBuffer };
 
-interface Esquema extends DBSchema {
-  avatar: { key: string; value: ArchivoImportado };
+export const CLAVE_CABEZA = 'cabeza';
+
+/** La versión 0.1 admitía cualquier modelo: uno que no sea una cabeza es como si no estuviera. */
+export async function leerCabeza(): Promise<ArchivoCabeza | undefined> {
+  const archivo = await (await base()).get('avatar', CLAVE_CABEZA);
+  return archivo && !validarCabeza(archivo.datos) ? archivo : undefined;
 }
 
-const CLAVE = 'cabeza';
-
-let conexion: ReturnType<typeof abrir> | undefined;
-
-function abrir() {
-  return openDB<Esquema>('armario', 1, {
-    upgrade(db) {
-      db.createObjectStore('avatar');
-    },
-    // iOS puede cerrar la base en segundo plano: la próxima operación la vuelve a abrir.
-    terminated() {
-      conexion = undefined;
-    },
-  });
+export async function guardarCabeza(archivo: ArchivoCabeza): Promise<void> {
+  await (await base()).put('avatar', archivo, CLAVE_CABEZA);
 }
 
-function base() {
-  conexion ??= abrir().catch((error: unknown) => {
-    conexion = undefined;
-    throw error;
-  });
-  return conexion;
-}
-
-export async function leerArchivo(): Promise<ArchivoImportado | undefined> {
-  return (await base()).get('avatar', CLAVE);
-}
-
-export async function guardarArchivo(archivo: ArchivoImportado): Promise<void> {
-  await (await base()).put('avatar', archivo, CLAVE);
-}
-
-export async function borrarArchivo(): Promise<void> {
-  await (await base()).delete('avatar', CLAVE);
+export async function borrarCabeza(): Promise<void> {
+  await (await base()).delete('avatar', CLAVE_CABEZA);
 }
