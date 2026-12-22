@@ -1,0 +1,101 @@
+[
+  {
+    "id": "camiseta-entrenamiento-fcb",
+    "name": "Camiseta de entrenamiento FC Barcelona",
+    "category": "camiseta",
+    "colors": [
+      "negro",
+      "rojo",
+      "azul"
+    ],
+    "seasons": [
+      "primavera",
+      "verano"
+    ],
+    "occasions": [
+      "deporte",
+      "casual"
+    ],
+    "model": "models/prendas/camiseta-entrenamiento-fcb.glb",
+    "thumb": "thumbs/camiseta-entrenamiento-fcb.webp",
+    "hides": [],
+    "addedIn": "1.0.0"
+  },
+  {
+    "id": "sudadera-nike-just-do-it",
+    "name": "Sudadera Nike Just Do It",
+    "category": "sudadera",
+    "colors": [
+      "gris",
+      "morado"
+    ],
+    "seasons": [
+      "otono",
+      "invierno",
+      "primavera"
+    ],
+    "occasions": [
+      "casual",
+      "deporte",
+      "casa"
+    ],
+    "model": "models/prendas/sudadera-nike-just-do-it.glb",
+    "thumb": "thumbs/sudadera-nike-just-do-it.webp",
+    "hides": [
+      "brazo_izq",
+      "brazo_der"
+    ],
+    "addedIn": "1.0.0"
+  },
+  {
+    "id": "pantalon-nike-just-do-it",
+    "name": "Pantalón Nike Just Do It",
+    "category": "pantalon",
+    "colors": [
+      "gris",
+      "morado"
+    ],
+    "seasons": [
+      "otono",
+      "invierno",
+      "primavera"
+    ],
+    "occasions": [
+      "casual",
+      "deporte",
+      "casa"
+    ],
+    "model": "models/prendas/pantalon-nike-just-do-it.glb",
+    "thumb": "thumbs/pantalon-nike-just-do-it.webp",
+    "hides": [
+      "cadera",
+      "muslo_izq",
+      "muslo_der"
+    ],
+    "addedIn": "1.0.0"
+  },
+  {
+    "id": "zapatillas-adidas-lightstrike",
+    "name": "Zapatillas Adidas Lightstrike",
+    "category": "zapatillas",
+    "colors": [
+      "gris",
+      "blanco",
+      "verde"
+    ],
+    "seasons": [
+      "primavera",
+      "verano",
+      "otono",
+      "invierno"
+    ],
+    "occasions": [
+      "deporte",
+      "casual"
+    ],
+    "model": "models/prendas/zapatillas-adidas-lightstrike.glb",
+    "thumb": "thumbs/zapatillas-adidas-lightstrike.webp",
+    "hides": [],
+    "addedIn": "1.0.0"
+  }
+]
