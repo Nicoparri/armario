@@ -5,12 +5,14 @@ import numpy as np
 
 
 def material(
-    nombre, textura=None, color=None, relieve=None,
-    rugosidad=0.6, brillo=0.5, alfa=None, doble=False,
+    nombre, textura=None, color=None, relieve=None, mate=None,
+    rugosidad=0.6, brillo=0.5, alfa=None, doble=False, barniz=None,
 ):
     """Con textura y color a la vez, el color multiplica a la textura.
 
-    `alfa` dice qué se hace con la opacidad de la textura: "recorte" o "mezcla".
+    `alfa` dice qué se hace con la opacidad de la textura: "recorte" o "mezcla". `barniz` es el peso
+    y la rugosidad de una capa brillante por encima, a la que no afecta el relieve. `mate` es una
+    imagen cuya opacidad dice dónde hay brillo.
     """
     m = bpy.data.materials.new(nombre)
     m.use_nodes = True
@@ -19,9 +21,20 @@ def material(
     bsdf = next(n for n in nodos if n.type == "BSDF_PRINCIPLED")
     bsdf.inputs["Roughness"].default_value = rugosidad
     bsdf.inputs["Specular IOR Level"].default_value = brillo
+    if barniz:
+        bsdf.inputs["Coat Weight"].default_value, bsdf.inputs["Coat Roughness"].default_value = barniz
     if color is not None:
         bsdf.inputs["Base Color"].default_value = (*color, 1)
         m.diffuse_color = (*color, 1)
+    if mate:
+        imagen = nodos.new("ShaderNodeTexImage")
+        imagen.image = bpy.data.images.load(str(mate))
+        imagen.image.colorspace_settings.name = "Non-Color"
+        por = nodos.new("ShaderNodeMath")
+        por.operation = "MULTIPLY"
+        por.inputs[1].default_value = brillo
+        enlaces.new(imagen.outputs["Alpha"], por.inputs[0])
+        enlaces.new(por.outputs[0], bsdf.inputs["Specular IOR Level"])
     if relieve:
         imagen = nodos.new("ShaderNodeTexImage")
         imagen.image = bpy.data.images.load(str(relieve))

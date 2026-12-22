@@ -313,7 +313,27 @@ class Ajuste:
         v[self.activos] = self.forma(self.pesos)
         for _ in range(6):
             v = self.corregir(v, self.marcas["peinado"])
-        return self._suavizar(v)
+        return self._abombar_los_ojos(self._suavizar(v))
+
+    def _abombar_los_ojos(self, v):
+        """Devuelve a los párpados la curva de la cabeza de partida, solo en profundidad.
+
+        De lado, el borde de un párpado no se reconoce como un punto y el ajuste los deja planos:
+        el globo acabaría hundido y la mirada se perdería al girar la cabeza.
+        """
+        cambio, v = v[:, 1] - self.partida[:, 1], v.copy()
+        delante = np.zeros(len(v), bool)
+        delante[self.activos] = self.partida[self.activos, 1] < -0.09
+        for lado in ("izq", "der"):
+            esquinas = [self.puntos[f"ojo_{e}_{lado}"] for e in ("ext", "int")]
+            d = self.partida[:, [0, 2]] - self.partida[esquinas].mean(0)[[0, 2]]
+            lejos = np.hypot(*d.T)
+            # El hueso de alrededor sí se ve bien en las fotos: de él sale la profundidad del ojo.
+            hueso = delante & self.cuerpo.de_cuerpo & (lejos > 0.021) & (lejos < 0.032)
+            recta = np.polyfit(d[hueso, 0], cambio[hueso], 1)
+            ajeno = np.polyval(recta, d[:, 0]) - cambio
+            v[:, 1] += 0.75 * ajeno * delante * (1 - escalon(lejos, 0.010, 0.034))
+        return v
 
     def _suavizar(self, v):
         """Alisa el desplazamiento, no la forma: quita bultos sin borrar los rasgos."""

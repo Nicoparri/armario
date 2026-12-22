@@ -20,10 +20,10 @@ import revision  # noqa: E402
 from cabeza import ojos  # noqa: E402
 from cabeza.ajuste import FOTOS, PUNTOS, Ajuste, cargar_objetivos  # noqa: E402
 from cabeza.escena import material, objeto, pieza, tapon  # noqa: E402
-from cabeza.geometria import ESPEJO, normales, triangular  # noqa: E402
+from cabeza.geometria import ESPEJO  # noqa: E402
 from cabeza.imagen import a_srgb, guardar, leer  # noqa: E402
-from cabeza.malla import malla_de_la_cabeza  # noqa: E402
-from cabeza.pelo import SOLAPE, Peinado  # noqa: E402
+from cabeza.malla import cerrar_la_boca, malla_de_la_cabeza  # noqa: E402
+from cabeza.pelo import SOLAPE, Peinado, tono_del_pelo  # noqa: E402
 from cabeza.textura import Piel  # noqa: E402
 from cuerpo import activar_mpfb  # noqa: E402
 
@@ -103,7 +103,10 @@ def main():
     v = ajuste.armonizar(fiel, PARECIDO)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     malla_fiel, malla = (
-        malla_de_la_cabeza(maniqui.construir(cuerpo, forma, *cortes)).con_mapa_propio()
+        cerrar_la_boca(
+            malla_de_la_cabeza(maniqui.construir(cuerpo, forma, *cortes)).con_mapa_propio(),
+            forma[PUNTOS["boca_centro"]], forma[PUNTOS["boca_izq"]],
+        )
         for forma in (fiel, v)
     )
     camaras = {f: ajuste.camara(f) for f in FOTOS}
@@ -112,10 +115,11 @@ def main():
     # 2. Color.
     orejas = zona_de_oreja(cuerpo, fiel, malla_fiel, corte[0][2] - 0.05)
     del_cuerpo = leer(maniqui.TEXTURAS / "piel.jpg")
-    piel = Piel(malla_fiel, camaras, fotos, orejas, ref_fiel, corte, del_cuerpo, malla.parejas())
+    tono_pelo = tono_del_pelo(marcas["peinado"])
+    piel = Piel(malla_fiel, camaras, fotos, orejas, ref_fiel, corte, del_cuerpo, malla.parejas(), tono_pelo)
     guardar(piel.imagen(), TEXTURAS / "piel.jpg")
-    iris = marcas["frente"]["iris"]
-    guardar(ojos.textura(fotos["frente"], iris), TEXTURAS / "ojos.jpg")
+    brillo = piel.brillo()
+    guardar(np.zeros((*brillo.shape, 3)), TEXTURAS / "piel-brillo.png", brillo)
 
     # 3. Pelo, separado en lo que taparía una gorra y lo que no.
     peinado = Peinado(malla_fiel, marcas, camaras["perfil"], ref_fiel, fiel[cuerpo.grupos["ears"]])
@@ -129,9 +133,9 @@ def main():
     tiras, uv_tiras, n_tiras, cuadros_tiras, raices = peinado.mechones()
 
     # 4. Nodos del contrato.
-    m_piel = material("piel_cabeza", TEXTURAS / "piel.jpg", rugosidad=0.62)
-    m_ojos = material("ojos", TEXTURAS / "ojos.jpg", rugosidad=0.08, brillo=0.3)
-    m_pestanas = material("pestanas", color=(0.012, 0.009, 0.008), rugosidad=0.8, doble=True)
+    m_piel = material(
+        "piel_cabeza", TEXTURAS / "piel.jpg", mate=TEXTURAS / "piel-brillo.png", rugosidad=0.62
+    )
     m_boca = material("boca", color=(0.20, 0.065, 0.06), rugosidad=0.9, brillo=0, doble=True)
     m_base = material("pelo_base", TEXTURAS / "pelo-base.jpg", rugosidad=0.8, brillo=0.2)
     m_pelo = material(
@@ -146,19 +150,17 @@ def main():
             pieza(m_pelo, tiras, cuadros, n_tiras, uv_tiras[cuadros.ravel()]),
         ]
 
+    iris = marcas["frente"]["iris"]
     centros = ojos.colocar(malla, iris_en(camaras["frente"], iris, ref_fiel, referencias))
     n_cuello = malla.n
     malla = ojos.despejar(malla, centros)
-    globos, cuadros_globos, uv_globos = ojos.globos(malla, centros)
-    pelitos, cuadros_pelitos = ojos.pestanas(malla, centros)
+    discos = ojos.sombrear(ojos.textura(fotos["frente"], iris), malla, centros)
+    globos = ojos.pieza_de_los_globos(malla, centros, discos, TEXTURAS)
     altura_base, tapadas = peinado.sobre_la_gorra(origen), peinado.sobre_la_gorra(raices) > -SOLAPE
     cabeza = objeto("cabeza", [
         pieza(m_piel, malla.v, malla.cuadros, n_cuello, malla.uv),
-        pieza(
-            m_ojos, globos, cuadros_globos,
-            normales(globos, triangular(cuadros_globos)), uv_globos[cuadros_globos.ravel()],
-        ),
-        pieza(m_pestanas, pelitos, cuadros_pelitos, np.tile([0.0, -1.0, 0.0], (len(pelitos), 1))),
+        globos,
+        ojos.pestanas(malla, centros, TEXTURAS),
         tapon(m_boca, referencias["boca_izq"], referencias["boca_der"]),
         *pelo(peinado.bajo_la_gorra(volumen), altura_base < 0.01, ~tapadas),
     ])

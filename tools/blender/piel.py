@@ -4,7 +4,7 @@ import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-from cabeza.geometria import aristas_de, dibujar, triangular
+from cabeza.geometria import aristas_de, dibujar, escalon, triangular
 from cabeza.imagen import a_lineal, a_srgb, con_margen, leer
 from recursos import recurso
 
@@ -15,6 +15,8 @@ CONTRASTE = 0.75  # cuánto se conserva de las diferencias de claridad de la pie
 MATIZ = (0.4, 0.8)  # y de las de color, en el cuerpo y en la cara
 SOMBRA = 0.6  # cuánto oscurecen los pliegues
 RELIEVE = 0.8  # fuerza del mapa de normales
+# En la textura, la cara está tumbada desde esta columna, y esta fila la parte en dos mitades iguales.
+CARA, EJE = 0.63, 0.5168
 
 
 def oclusion(v, cuadros, n, rayos=40, alcance=0.22):
@@ -70,9 +72,19 @@ def color(luz, en_la_cara, muestra):
     return a_srgb(np.clip(piel * (1 - SOMBRA * (1 - luz)), 0, 1))
 
 
-def relieve(fuerza):
-    """Mapa de normales suavizado. `fuerza` va de 0 a 1 en cada píxel."""
-    n = leer(recurso("piel-relieve.png")) * 2 - 1
+def sin_cicatrices(n, en_la_cara):
+    """Media cara las trae en el relieve: se cambia por el reflejo de la otra media."""
+    filas = np.arange(LADO) - EJE * LADO
+    reflejo = np.clip(np.round(EJE * LADO - filas), 0, LADO - 1).astype(int)
+    simetrica = np.where(filas[:, None, None] < 0, n[reflejo] * [1, -1, 1], n)
+    # En el eje, sin inclinación hacia los lados: así casan las dos mitades.
+    simetrica[..., 1] *= escalon(np.abs(filas), 0, 12)[:, None]
+    return n + (simetrica - n) * en_la_cara * (np.arange(LADO) > CARA * LADO)[:, None]
+
+
+def relieve(fuerza, en_la_cara):
+    """Mapa de normales suavizado. Las dos van de 0 a 1 en cada píxel."""
+    n = sin_cicatrices(leer(recurso("piel-relieve.png")) * 2 - 1, en_la_cara)
     n[..., :2] *= RELIEVE * fuerza
     n /= np.linalg.norm(n, axis=-1, keepdims=True)
     return n / 2 + 0.5

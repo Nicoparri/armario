@@ -279,9 +279,6 @@ def rasgos(cuerpo, v, malla, texturas):
     foto = ojos.generico()
     y, x = np.mgrid[-1 : 1 : 512j, -1 : 1 : 512j]
     foto *= np.where(np.hypot(x, y)[..., None] < 0.505, [0.95, 0.72, 0.62], 1)  # iris castaño
-    guardar(np.concatenate([foto, foto], 1), texturas / "ojos.jpg")
-    m_ojos = material("ojos", texturas / "ojos.jpg", rugosidad=0.08, brillo=0.3)
-    m_pestanas = material("pestanas", color=(0.012, 0.009, 0.008), rugosidad=0.8, doble=True)
     opacidad = leer(recurso("ceja.png"), 4)[..., 3]
     guardar(np.tile([0.15, 0.10, 0.075], (*opacidad.shape, 1)), texturas / "cejas.png", opacidad)
     m_cejas = material("cejas", texturas / "cejas.png", rugosidad=0.8, brillo=0.2, alfa="mezcla", doble=True)
@@ -293,14 +290,13 @@ def rasgos(cuerpo, v, malla, texturas):
         iris.append(cuerpo.articulacion(v, f"{l}-eye") * [1, 0, 1] + [0, delante, 0])
     centros = ojos.colocar(malla, iris)
     malla = ojos.despejar(malla, centros)
-    globos, c_globos, uv_globos = ojos.globos(malla, centros)
-    pelitos, c_pelitos = ojos.pestanas(malla, centros)
+    globos = ojos.pieza_de_los_globos(malla, centros, ojos.sombrear([foto, foto], malla, centros), texturas)
+    pestanas = ojos.pestanas(malla, centros, texturas)
     pelos, c_pelos, uv_pelos = cejas(v)
     pelos[:, 1] -= 0.0006
-    al_frente = np.tile([0.0, -1.0, 0.0], (len(pelitos), 1))
     return malla, [
-        pieza(m_ojos, globos, c_globos, normales(globos, triangular(c_globos)), uv_globos[c_globos.ravel()]),
-        pieza(m_pestanas, pelitos, c_pelitos, al_frente),
+        globos,
+        pestanas,
         pieza(m_cejas, pelos, c_pelos, normales(pelos, triangular(c_pelos)), uv_pelos),
         tapon(m_boca, v[PUNTOS["boca_izq"]], v[PUNTOS["boca_der"]]),
     ]
@@ -318,7 +314,7 @@ def material_de_la_piel(piezas, corte):
     luz, fuerza, en_la_cara = np.split(piel.ampliar(capas), 3, axis=-1)
     muestra = piel.ampliar(dentro) & (en_la_cara[..., 0] < 0.01)
     guardar(piel.color(luz, en_la_cara, muestra), TEXTURAS / "piel.jpg")
-    guardar(piel.relieve(fuerza), TEXTURAS / "piel-relieve.jpg")
+    guardar(piel.relieve(fuerza, en_la_cara), TEXTURAS / "piel-relieve.jpg")
     m = material(
         "piel", TEXTURAS / "piel.jpg", color=np.divide(TONO, piel.MEDIA),
         relieve=TEXTURAS / "piel-relieve.jpg", rugosidad=0.55, brillo=0.4,
