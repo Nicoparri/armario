@@ -16,7 +16,7 @@ Vestir un maniquí 3D con mi estatura, unas proporciones cercanas a las mías y 
 | Fotos e imágenes personales | Claude Code puede verlas para modelar y revisar, lo que las envía a Anthropic. No van a ningún otro servicio |
 | Aspecto | Lo más humano, realista y canónico posible, aunque se aleje un poco de mis fotos y medidas |
 | Web pública | Maniquí con una cara y una piel genéricas, sin las mías. Acepto que del modelo se pueden deducir medidas mías |
-| Catálogo | De 10 a 30 artículos, incluidos en la app |
+| Catálogo | De 10 a 30 artículos, incluidos en la app. La 1.0.0 empieza con los 4 que tienen fotos: camiseta, sudadera, pantalón y zapatillas |
 | Añadir artículos | Solo publicando una versión nueva |
 | Datos | Outfits y cabeza en cada dispositivo, con copia de seguridad a archivo. Sin cuentas ni servidor |
 | Conexión | Tras la primera carga funciona sin conexión |

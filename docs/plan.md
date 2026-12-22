@@ -2,6 +2,15 @@
 
 Cada tarea: plan corto, test, implementación, verificación y commit. **Tú** = lo que solo puedes hacer tú.
 
+## Estado de la 1.0.0 · 22 de diciembre de 2026
+
+| Tareas | Estado |
+|---|---|
+| T0 a T4 | Hechas y aprobadas |
+| T5 | Hechas la camiseta, la sudadera, el pantalón y las zapatillas. Faltan la chaqueta, la gorra, las gafas, el reloj y la pulsera: no hay fotos |
+| T6 a T10 y T12 | Hechas y probadas en Chromium, también la actualización desde la versión publicada antes. Falta probarlas en el iPhone |
+| T11 | Pendiente de fotos. La app ya admite esos artículos: huecos, capas, anclas y filtros tienen sus tests |
+
 ## Fase 1: comprobar lo arriesgado
 
 | # | Tarea | Quién | Hecho cuando |
