@@ -1,107 +1,60 @@
-"""Malla de la cabeza: recorte por el cuello, subdivisión y mapa de textura propio."""
+"""Malla de la cabeza y su mapa de textura."""
 
-import bmesh
-import bpy
 import numpy as np
-from cuerpo import unidad
+from mathutils.kdtree import KDTree
 
-from .geometria import aristas_de, normales, triangular
+from .geometria import ESPEJO, normales, triangular
 
 
 class Malla:
-    """Cuadros con textura. `uv` tiene una fila por esquina de cada cuadro."""
+    """Cuadros con textura. `uv` tiene una fila por esquina de cada cuadro.
 
-    def __init__(self, vertices, cuadros, uv):
-        self.v, self.cuadros, self.uv = vertices, cuadros, uv
+    `cuenca` y `boca` marcan los cuadros de detrás de los párpados y de los labios.
+    """
+
+    def __init__(self, vertices, cuadros, uv, n=None, cuenca=None, boca=None, uv_cuerpo=None):
+        self.v, self.cuadros, self.uv = vertices, cuadros, uv.reshape(-1, 2)
         self.triangulos = triangular(cuadros)
         self.esquinas = triangular(np.arange(len(cuadros) * 4).reshape(-1, 4))
-        self.n = normales(vertices, self.triangulos)
+        self.n = normales(vertices, self.triangulos) if n is None else n
+        self.cuenca, self.boca, self.uv_cuerpo = cuenca, boca, uv_cuerpo
+
+    def parejas(self):
+        """Vértice que ocupa el sitio opuesto a cada uno. Solo vale para una malla simétrica."""
+        arbol = KDTree(len(self.v))
+        for i, p in enumerate(self.v):
+            arbol.insert(p, i)
+        arbol.balance()
+        return np.array([arbol.find(p)[1] for p in self.v * ESPEJO])
+
+    def con_forma(self, vertices):
+        return Malla(vertices, self.cuadros, self.uv, None, self.cuenca, self.boca, self.uv_cuerpo)
+
+    def con_mapa_propio(self):
+        """La misma malla con el mapa de `desplegar`; el del cuerpo queda en `uv_cuerpo`."""
+        return Malla(
+            self.v, self.cuadros, desplegar(self.uv), self.n, self.cuenca, self.boca, self.uv
+        )
 
 
-def recortar(cuerpo, partida, v, uv, corte):
-    """Mitad superior del corte del cuello, sin las piezas sueltas y subdividida una vez."""
-    punto, normal = np.asarray(corte[0], float), unidad(corte[1])
-    altura = (partida - punto) @ normal
-    bm = bmesh.new()
-    capa = bm.loops.layers.uv.new("UVMap")
-    vertices = {}
-    for cara, uv_cara in zip(cuerpo.caras, uv):
-        i = list(cara)
-        lejos = np.abs(partida[i, 0]).max() > 0.13 or partida[i, 2].min() < punto[2] - 0.1
-        if lejos or altura[i].max() < 0 or not cuerpo.de_cuerpo[i].all():
-            continue
-        for j in i:
-            if j not in vertices:
-                vertices[j] = bm.verts.new(v[j])
-        nueva = bm.faces.new([vertices[j] for j in i])
-        for esquina, coordenada in zip(nueva.loops, uv_cara):
-            esquina[capa].uv = coordenada
-    geometria = [*bm.verts, *bm.edges, *bm.faces]
-    bmesh.ops.bisect_plane(
-        bm, geom=geometria, dist=1e-6, plane_co=punto, plane_no=normal, clear_inner=True
-    )
-    islas = sorted(_islas(bm), key=len)
-    bmesh.ops.delete(bm, geom=[c for isla in islas[:-1] for c in isla], context="FACES")
-
-    def en_el_corte(p):
-        return np.abs((p - punto) @ normal)
-
-    lados = [np.array([w.co[:] for w in a.verts]) for a in bm.edges if a.is_boundary]
-    lados = np.array([a for a in lados if en_el_corte(a).max() < 1e-4])
-
-    malla = bpy.data.meshes.new("cabeza")
-    bm.to_mesh(malla)
-    bm.free()
-    p, cuadros, uv = _subdividir(malla)
-
-    # Subdividir redondea el borde: se devuelve a la línea exacta del cuello del maniquí.
-    aristas, usos = aristas_de(cuadros)
-    borde = np.unique(aristas[usos == 1])
-    a, b = lados[:, 0], lados[:, 1]
-    for i in borde[en_el_corte(p[borde]) < 0.006]:
-        t = np.clip(((p[i] - a) * (b - a)).sum(1) / ((b - a) ** 2).sum(1), 0, 1)
-        cercanos = a + t[:, None] * (b - a)
-        p[i] = cercanos[((cercanos - p[i]) ** 2).sum(1).argmin()]
-    return Malla(p, cuadros, desplegar(uv))
-
-
-def _islas(bm):
-    vistas, islas = set(), []
-    for inicio in bm.faces:
-        if inicio in vistas:
-            continue
-        vistas.add(inicio)
-        isla, pila = [], [inicio]
-        while pila:
-            cara = pila.pop()
-            isla.append(cara)
-            for otra in {c for a in cara.edges for c in a.link_faces} - vistas:
-                vistas.add(otra)
-                pila.append(otra)
-        islas.append(isla)
-    return islas
-
-
-def _subdividir(malla):
-    objeto = bpy.data.objects.new("cabeza", malla)
-    bpy.context.scene.collection.objects.link(objeto)
-    objeto.modifiers.new("suave", "SUBSURF").levels = 1
-    fina = objeto.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
-    v = np.empty(len(fina.vertices) * 3)
-    esquinas = np.empty(len(fina.loops), int)
-    uv = np.empty(len(fina.loops) * 2)
-    fina.vertices.foreach_get("co", v)
-    fina.loops.foreach_get("vertex_index", esquinas)
-    fina.uv_layers[0].data.foreach_get("uv", uv)
-    bpy.data.objects.remove(objeto)
-    return v.reshape(-1, 3), esquinas.reshape(-1, 4), uv.reshape(-1, 2)
+def malla_de_la_cabeza(piezas):
+    """La zona `cabeza` del cuerpo cortado, sin nada más."""
+    suyos = piezas.zona == "cabeza"
+    usados, cuadros = np.unique(piezas.cuadros[suyos], return_inverse=True)
+    uv = piezas.uv[suyos]
+    _, boca, *cuencas = _islas_uv(uv)
+    v, cuadros, cuenca = piezas.v[usados], cuadros.reshape(-1, 4), cuencas[0] | cuencas[1]
+    altura = v[cuadros, 2].mean(1)
+    if altura[cuenca].min() < altura[boca].max():
+        raise SystemExit("El corte del cuello entra en la piel del tronco: su textura es otra")
+    return Malla(v, cuadros, uv, piezas.n[usados], cuenca, boca)
 
 
 def _islas_uv(uv):
     """Islas del mapa de MPFB: la piel, el interior de la boca y las dos cuencas de los ojos."""
     centro = uv.reshape(-1, 4, 2).mean(1)
     derecha = centro[:, 0] > 0.6
-    piel = derecha & (centro[:, 1] > 0.145)
+    piel = derecha & (centro[:, 1] > 0.075)
     cuenca = ~derecha & (centro[:, 0] < 0.082)
     return piel, derecha & ~piel, cuenca, ~derecha & ~cuenca
 
@@ -123,15 +76,3 @@ def desplegar(uv):
     encajar(cuencas[0], viejo[cuencas[0]], 0.93, 0.90, 0.99, 0.99)
     encajar(cuencas[1], viejo[cuencas[1]], 0.86, 0.90, 0.92, 0.99)
     return nuevo.reshape(-1, 2)
-
-
-def es_cuenca(malla):
-    """Cuadros del interior de los ojos, detrás de los párpados."""
-    centro = malla.uv.reshape(-1, 4, 2).mean(1)
-    return (centro[:, 0] > 0.85) & (centro[:, 1] > 0.89)
-
-
-def es_interior(malla):
-    """Cuadros de la boca y las cuencas, que ninguna foto muestra."""
-    centro = malla.uv.reshape(-1, 4, 2).mean(1)
-    return es_cuenca(malla) | ((centro[:, 0] > 0.89) & (centro[:, 1] < 0.11))

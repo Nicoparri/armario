@@ -21,3 +21,6 @@ coverage/
 
 # Python (scripts de Blender)
 __pycache__/
+
+# Recursos CC0 que descarga tools/blender/recursos.py
+tools/blender/recursos/

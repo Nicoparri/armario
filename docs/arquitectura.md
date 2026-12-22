@@ -49,10 +49,11 @@ flowchart LR
 
 **Proceso (`tools/blender/procesar_cabeza.py` y el paquete `tools/blender/cabeza/`):**
 1. Ajustar a la vez la posición de las tres cámaras y los controles faciales de MPFB para que la cabeza del maniquí pase por los puntos. El borde del cuello no se mueve, así que encaja con el maniquí.
-2. Proyectar las fotos sobre la malla, igualar su luz y mezclarlas en una textura de 2048 px.
-3. Generar los ojos, las pestañas y el pelo: un volumen con el pelo de las fotos y mechones con transparencia. El que taparía una gorra va en `pelo_superior`.
-4. Guardar el tono de piel dentro del GLB; la app lo aplica al maniquí al importar. El maniquí público no cambia.
-5. Guardar en `privado/salida/mi-cabeza.glb` (≤ 10 MB y menos de 100 000 triángulos) y dejar en `privado/salida/revision/` las imágenes junto a las fotos y con gorra y gafas de prueba.
+2. Proyectar las fotos sobre esa malla, igualar su luz y mezclarlas en una textura de 2048 px. Hacia el cuello se funden con la piel del maniquí.
+3. Hacer la cara simétrica y acercarla un 25 % a la ideal del maniquí, salvo los ojos (`PARECIDO` en el script). Es la forma que se exporta.
+4. Generar los ojos, las pestañas y el pelo: un volumen con el pelo de las fotos y mechones con transparencia. El que taparía una gorra va en `pelo_superior`.
+5. Guardar el tono de piel dentro del GLB; la app lo aplica al maniquí al importar. El maniquí público no cambia.
+6. Guardar en `privado/salida/mi-cabeza.glb` (≤ 10 MB y menos de 150 000 triángulos) y dejar en `privado/salida/revision/` las imágenes junto a las fotos y con gorra y gafas de prueba.
 
 **Límites:** las fotos no enseñan la nuca ni el lateral izquierdo. La nuca es una estimación y el lateral izquierdo es el derecho reflejado.
 
@@ -61,7 +62,8 @@ flowchart LR
 Sin esto las piezas no encajan. Un test abre cada GLB y comprueba nodos, unidades, orientación y peso (nunca mis medidas). El de `mi-cabeza.glb` solo se ejecuta en local, porque el archivo es privado.
 
 - Metros, eje Y arriba, mirando a +Z, origen en el suelo entre los pies, pose en A.
-- **Maniquí (`public/models/maniqui.glb`, ≤ 5 MB):** tono de piel neutro y cuerpo partido en nodos `cuello`, `cabeza`, `torso`, `cadera`, `mano_*`, `brazo_*`, `antebrazo_*`, `muslo_*`, `pierna_*`, `pie_*` (con `_izq` y `_der`). Materiales `piel` y `ropa_interior`. Izquierda y derecha son las del cuerpo: la izquierda queda en +X.
+- **Maniquí (`public/models/maniqui.glb`, ≤ 5 MB y menos de 120 000 triángulos):** tono de piel genérico y cuerpo partido en nodos `cuello`, `cabeza`, `torso`, `cadera`, `mano_*`, `brazo_*`, `antebrazo_*`, `muslo_*`, `pierna_*`, `pie_*` (con `_izq` y `_der`). Materiales `piel`, `ropa_interior`, `ropa_interior_goma` y los de la cara genérica: `ojos`, `cejas`, `pestanas` y `boca`. Izquierda y derecha son las del cuerpo: la izquierda queda en +X.
+- **Tono de piel:** la textura de `piel` no lleva tono propio; su color lineal medio es `color_medio` (en los `extras` del material). La app pone como color del material el `tono_piel` de la cabeza, en lineal, dividido entre `color_medio`.
 - **Anclas** (nodos vacíos): `anchor_gorra`, `anchor_gafas`, `anchor_muneca_izq`, `anchor_muneca_der`. La de la gorra está en el centro de la cabeza, a la altura de la frente; la de las gafas, en el puente de la nariz; ambas sin giro. Las de las muñecas están en el centro de la muñeca, con +Y hacia el codo y +Z hacia el dorso de la mano (la esfera del reloj).
 - **Ropa y calzado:** modelados en el espacio del maniquí, sin transformaciones pendientes. Declaran en `hides` las zonas que tapan por completo.
 - **Zonas de prenda:** los superiores se parten en `prenda_torso`, `prenda_manga_izq` y `prenda_manga_der`; los inferiores, en `prenda_cadera`, `prenda_pernera_izq` y `prenda_pernera_der`; los de cuerpo entero usan las que tengan de ambos grupos. El `hides` de una prenda exterior puede incluir estas zonas además de las del cuerpo.
@@ -74,8 +76,11 @@ Sin esto las piezas no encajan. Un test abre cada GLB y comprueba nodos, unidade
 
 - Blender instalado en el portátil y ejecutado sin interfaz: `blender --background --python <script>`.
 - Cuerpo base de MakeHuman, recursos CC0. Lo genera por script la extensión MPFB 2, que se instala una vez desde el catálogo oficial de Blender: `blender --online-mode --command extension install --sync --enable mpfb`.
-- `tools/blender/maniqui.py` ajusta ese cuerpo a `privado/medidas.json`, lo pone en pose A, lo parte en zonas y exporta `maniqui.glb`. Las imágenes y el informe de medidas quedan en `privado/salida/revision/`.
-- Prendas: una plantilla por categoría, ajustada a las medidas reales; la caída se calcula una vez y se exporta como malla fija. Texturas de las fotos, con perspectiva corregida, de 1024 px.
+- Texturas de la piel, los ojos y las cejas: paquetes CC0 de MakeHuman (`system_assets` y `skins02`). `tools/blender/recursos.py` descarga solo los archivos que hacen falta, comprueba su huella y los deja en `tools/blender/recursos/`, fuera de git.
+- `tools/blender/maniqui.py` parte de un cuerpo de proporciones ideales con mi estatura y lo acerca a `privado/medidas.json` según `PARECIDO` (0,35; con 1 las cumpliría todas). Lo pone en pose A, lo subdivide, lo parte en zonas, le da piel (`piel.py`: color, sombras de contacto y relieve) y ropa interior con grosor, y exporta `maniqui.glb`. Las imágenes y el informe de medidas quedan en `privado/salida/revision/`.
+- Luz del visor (`src/viewer/estudio.tsx`): el entorno `RoomEnvironment` de three, que se genera en el dispositivo sin descargar nada, un foco y un contraluz.
+- Pelo en el visor (`src/viewer/modelo.ts`): los materiales con recorte de transparencia se dibujan en dos pasadas, el centro opaco y luego los bordes translúcidos. Por eso el lienzo es opaco.
+- Prendas: una plantilla por categoría, ajustada al maniquí; la caída se calcula una vez y se exporta como malla fija. Texturas de las fotos, con perspectiva corregida, de 1024 px.
 - Cada entrega se revisa con imágenes desde cuatro ángulos.
 
 ## 6. Estructura
@@ -102,7 +107,7 @@ docs/
 |---|---|
 | El 3D no carga bien bajo el `baseUrl` o sin conexión | Se prueba en T2 con un modelo de ejemplo, antes de modelar |
 | La cabeza no se parece, sobre todo el pelo | Corregir los puntos de `puntos.json` o repetir las fotos con mejor luz |
-| Se nota la unión del cuello | La cabeza comparte el borde y las normales del maniquí, y su textura acaba en el tono de piel que la app le aplica |
+| Se nota la unión del cuello | La cabeza comparte el borde y las normales del maniquí, y su textura acaba en la misma piel con el mismo tono |
 | Las prendas se atraviesan | `hides` por zona del cuerpo y de la prenda de debajo, separación por capas y prueba de conjunto en T5 |
 | Publicar algo personal | Todo en `privado/`, compilación desde un clon limpio, revisión antes de cada push |
 | iOS borra los datos | App instalada, `persist()` y copia de seguridad |

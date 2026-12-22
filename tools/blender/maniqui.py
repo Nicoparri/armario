@@ -1,48 +1,72 @@
-"""Genera public/models/maniqui.glb con las proporciones de privado/medidas.json.
+"""Genera public/models/maniqui.glb con unas proporciones cercanas a las de privado/medidas.json.
 
 Uso: blender --background --factory-startup --python tools/blender/maniqui.py
 Necesita la extensión MPFB (MakeHuman). Las imágenes de revisión y el informe de medidas
-se guardan en privado/salida/revision/.
+se guardan en privado/salida/revision/, y las texturas en privado/salida/texturas-maniqui/.
 """
 
 import json
 import sys
+from collections import namedtuple
 from pathlib import Path
 
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import piel  # noqa: E402
 import revision  # noqa: E402
+from cabeza import ojos  # noqa: E402
+from cabeza.ajuste import PUNTOS  # noqa: E402
+from cabeza.cejas import cejas  # noqa: E402
+from cabeza.escena import material, objeto, pieza, tapon  # noqa: E402
+from cabeza.geometria import escalon, normales, triangular  # noqa: E402
+from cabeza.imagen import guardar, leer  # noqa: E402
+from cabeza.malla import malla_de_la_cabeza  # noqa: E402
 from cuerpo import HUESOS_BRAZO, Cuerpo, activar_mpfb, ajustar, unidad  # noqa: E402
+from recursos import recurso  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parents[2]
 SALIDA = RAIZ / "public/models/maniqui.glb"
 REVISION = RAIZ / "privado/salida/revision"
+TEXTURAS = RAIZ / "privado/salida/texturas-maniqui"
 TOLERANCIA_CM = 1.5
-RELIEVE_PECHO = 0.7  # 0 deja los pectorales como están; 1 quita todo su relieve
+RELIEVE_PECHO = 0.35  # 0 deja los pectorales como están; 1 quita todo su relieve
 LADOS = (("l", "izq", 1), ("r", "der", -1))
 
-# Cuerpos de partida que se prueban; gana el que necesita menos correcciones.
-COMPLEXIONES = [(m, p) for m in (0.5, 0.75, 1.0) for p in (0.45, 0.6, 0.75)]
+# Cuerpo de proporciones ideales, y cuánto se acerca el maniquí a mis medidas: con 1 las cumple
+# todas y con 0 solo la estatura, que siempre es la mía.
+IDEAL = {
+    "gender": 1.0, "muscle": 0.8, "weight": 0.5, "proportions": 1.0,
+    "race": {"asian": 0.0, "caucasian": 1.0, "african": 0.0},
+}
+PARECIDO = 0.35
+
+TONO = (0.50, 0.33, 0.25)  # piel genérica; el de cada persona lo pone la app
+PIEL, TELA, GOMA = range(3)
+GROSOR = {TELA: 0.0018, GOMA: 0.0026}
+
+Piezas = namedtuple("Piezas", "v n cuadros uv zona material")
 
 
-def mejor_cuerpo(objetivo):
-    candidatos = []
-    for musculo, peso in COMPLEXIONES:
-        cuerpo = Cuerpo({"gender": 1.0, "muscle": musculo, "weight": peso})
-        candidatos.append((ajustar(cuerpo, objetivo, iteraciones=4)[-1], len(candidatos), cuerpo))
-    cuerpo = min(candidatos)[-1]
-    # Alisar resta algo de contorno: se pide de más en la segunda vuelta para compensarlo.
-    alisado = alisar(cuerpo, ajustar(cuerpo, objetivo)[0])
-    pecho = 2 * objetivo["pecho"] - cuerpo.medir(alisado)["pecho"]
-    return cuerpo, alisar(cuerpo, ajustar(cuerpo, objetivo | {"pecho": pecho})[0])
+def objetivo(cuerpo, medidas):
+    """Medidas a mitad de camino entre las del cuerpo ideal y las pedidas."""
+    suya = cuerpo.medir(cuerpo.posar(cuerpo.forma({}, 1)))["altura"]
+    ideal = cuerpo.medir(cuerpo.posar(cuerpo.forma({}, medidas["altura"] / suya)))
+    return {k: PARECIDO * medidas[k] + (1 - PARECIDO) * float(ideal[k]) for k in medidas}
+
+
+def mejor_cuerpo(medidas):
+    cuerpo = Cuerpo(IDEAL)
+    v = alisar(cuerpo, ajustar(cuerpo, objetivo(cuerpo, medidas), iteraciones=8, regularizacion=1)[0])
+    v[:, 2] -= cuerpo.fina(v)[0][:, 2].min()
+    return cuerpo, v
 
 
 def alisar(cuerpo, v):
-    """Quita los detalles anatómicos para dejarlo como un maniquí de tienda."""
+    """Deja la zona de la ropa interior tensa y rebaja un poco los pectorales."""
     entrepierna = cuerpo.alturas(v)["entrepierna"]
     _, medio = cuerpo.corte(v, np.zeros(3), (1, 0, 0), cuerpo.aristas_tronco)
 
@@ -53,10 +77,7 @@ def alisar(cuerpo, v):
     v = tensar(cuerpo, v, pliegue & cuerpo.de_cuerpo)
     v = tensar(cuerpo, v, (np.linalg.norm(v - pubis, axis=1) < 0.07) & cuerpo.de_cuerpo)
 
-    pezones = v[cuerpo.grupos["nipple"]]
-    for lado in (1, -1):
-        v = allanar(cuerpo, v, pezones[pezones[:, 0] * lado > 0].mean(0))
-    return rebajar_pectorales(cuerpo, v, pezones[:, 2].mean())
+    return rebajar_pectorales(cuerpo, v, v[cuerpo.grupos["nipple"], 2].mean())
 
 
 def rebajar_pectorales(cuerpo, v, altura):
@@ -71,19 +92,6 @@ def rebajar_pectorales(cuerpo, v, altura):
     t = np.clip(1.6 * (1 - distancia), 0, 1) * zona
     v = v.copy()
     v[:, 1] += RELIEVE_PECHO * t * t * (3 - 2 * t) * (base @ coeficientes - v[:, 1])
-    return v
-
-
-def allanar(cuerpo, v, centro, radio=0.03):
-    """Lleva un detalle del pecho a la superficie cuadrática que pasa por su alrededor."""
-    distancia = np.linalg.norm(v - centro, axis=1)
-    x, z = (v[:, 0] - centro[0]) / radio, (v[:, 2] - centro[2]) / radio
-    base = np.c_[np.ones(len(v)), x, z, x * x, x * z, z * z]
-    alrededor = cuerpo.de_cuerpo & (distancia > radio) & (distancia < radio * 1.8)
-    coeficientes = np.linalg.lstsq(base[alrededor], v[alrededor, 1], rcond=None)[0]
-    t = np.clip(2 - 1.25 * distancia / radio, 0, 1) * cuerpo.de_cuerpo
-    v = v.copy()
-    v[:, 1] += t * t * (3 - 2 * t) * (base @ coeficientes - v[:, 1])
     return v
 
 
@@ -117,16 +125,6 @@ def tensar(cuerpo, v, zona):
     return v
 
 
-def material(nombre, color, rugosidad):
-    m = bpy.data.materials.new(nombre)
-    m.use_nodes = True
-    m.diffuse_color = (*color, 1)
-    bsdf = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    bsdf.inputs["Base Color"].default_value = (*color, 1)
-    bsdf.inputs["Roughness"].default_value = rugosidad
-    return m
-
-
 def axila(cuerpo, v, letra):
     """Punto más bajo de la frontera entre el brazo y el tronco."""
     de_brazo = cuerpo.peso(HUESOS_BRAZO, letra) > 0.5
@@ -141,7 +139,7 @@ def planos(cuerpo, v):
     z = cuerpo.alturas(v)
     talle = z["entrepierna"] + 0.18
     cortes = {
-        "cabeza": (j("head") + [0, 0, -0.037], (0, -0.45, 1), 0.16),
+        "cabeza": (j("head") + [0, 0, -0.034], (0, -0.6, 1), 0.16),
         "cuello": (j("neck") + [0, 0, -0.005], (0, -0.45, 1), 0.14),
         "talle": (np.array([0, 0, talle]), (0, 0, -1), 0.30),
     }
@@ -151,7 +149,7 @@ def planos(cuerpo, v):
         "torso": np.array([0, -0.1, (z["pecho"] + z["cintura"]) / 2]),
         "cadera": np.array([0, 0.1, z["entrepierna"] + 0.10]),
     }
-    ropa = {}
+    ropa = {"goma": (np.array([0, 0, talle - 0.032]), (0, 0, -1), 0.30)}
     for l, lado, s in LADOS:
         hombro, codo, muneca = j(f"{l}-shoulder"), j(f"{l}-elbow"), j(f"{l}-hand")
         ingle, rodilla, tobillo = j(f"{l}-upper-leg"), j(f"{l}-knee"), j(f"{l}-ankle")
@@ -178,20 +176,20 @@ def planos(cuerpo, v):
     return cortes, semillas, ropa
 
 
-def construir(cuerpo, v):
-    """Malla completa, cortada por los límites de zona. Devuelve la malla y la zona de cada cara."""
-    visibles = cuerpo.de_cuerpo | cuerpo.mascara("helper-l-eye") | cuerpo.mascara("helper-r-eye")
+def construir(cuerpo, v, cortes, semillas, ropa):
+    """Cuerpo subdividido y cortado por los límites de zona, como matrices."""
+    finos, cuadros, uv = cuerpo.fina(v)
     bm = bmesh.new()
-    vertices = {i: bm.verts.new(v[i]) for i in np.flatnonzero(visibles)}
-    for cara in cuerpo.caras:
-        if visibles[list(cara)].all():
-            bm.faces.new([vertices[i] for i in cara]).smooth = True
-
-    cortes, semillas, ropa = planos(cuerpo, v)
+    capa = bm.loops.layers.uv.new("UVMap")
+    vertices = [bm.verts.new(p) for p in finos]
+    for cuadro, coordenadas in zip(cuadros, uv):
+        cara = bm.faces.new([vertices[i] for i in cuadro])
+        for esquina, coordenada in zip(cara.loops, coordenadas):
+            esquina[capa].uv = coordenada
 
     def cortar(punto, normal, radio):
-        punto = np.asarray(punto, float)
-        caras = [f for f in bm.faces if np.linalg.norm(np.array(f.calc_center_median()) - punto) < radio]
+        punto = Vector(punto)
+        caras = [f for f in bm.faces if (f.calc_center_median() - punto).length < radio]
         geometria = {e for f in caras for e in (f, *f.edges, *f.verts)}
         corte = bmesh.ops.bisect_plane(
             bm, geom=list(geometria), dist=1e-6, plane_co=punto, plane_no=unidad(normal)
@@ -227,7 +225,7 @@ def construir(cuerpo, v):
             raise SystemExit(f"Las zonas {nombre} y {nombres[cercana]} no están separadas")
         nombres[cercana] = nombre
     for i, isla in enumerate(islas):
-        # Los ojos y el interior de la boca son piezas sueltas dentro de la cabeza.
+        # El interior de la boca es una pieza suelta dentro de la cabeza.
         nombre = nombres.get(i, "cabeza")
         if i not in nombres and centros[i][:, 2].min() < cortes["cuello"][0][2]:
             donde = centros[i].mean(0).round(3).tolist()
@@ -235,39 +233,104 @@ def construir(cuerpo, v):
         for cara in isla:
             zona[cara] = nombre
 
-    for cara in bm.faces:
-        nombre, centro = zona[cara], np.array(cara.calc_center_median())
-        vestida = nombre == "cadera"
-        if nombre.startswith("muslo"):
-            punto, normal, _ = ropa[nombre[-3:]]
-            vestida = (centro - punto) @ np.array(normal) < 0
-        cara.material_index = int(vestida)
     bm.normal_update()
-    return bm, zona
+    bm.verts.index_update()
+    filas = []
+    for cara in bm.faces:
+        nombre, centro, tela = zona[cara], cara.calc_center_median(), PIEL
+        if nombre == "cadera":
+            tela = GOMA if centro.z > ropa["goma"][0][2] else TELA
+        elif nombre.startswith("muslo"):
+            punto, normal, _ = ropa[nombre[-3:]]
+            tela = TELA if (centro - Vector(punto)).dot(normal) < 0 else PIEL
+        # Los cortes dejan triángulos y pentágonos: todo se guarda como cuadros.
+        esquinas = [(w.vert.index, *w[capa].uv) for w in cara.loops]
+        for i in range(1, len(esquinas) - 1, 2):
+            trozo = [esquinas[0], esquinas[i], esquinas[i + 1], esquinas[min(i + 2, len(esquinas) - 1)]]
+            filas.append((trozo, nombre, tela))
+    trozos = np.array([f[0] for f in filas])
+    piezas = Piezas(
+        np.array([w.co[:] for w in bm.verts]), np.array([w.normal[:] for w in bm.verts]),
+        trozos[..., 0].astype(int), trozos[..., 1:],
+        np.array([f[1] for f in filas]), np.array([f[2] for f in filas]),
+    )
+    bm.free()
+    return piezas
 
 
-def separar(bm, zona, materiales):
-    """Un objeto por zona, con las normales del cuerpo entero para que no se vean las uniones."""
-    objetos = {}
-    for nombre in sorted(set(zona.values())):
-        caras = [f for f in bm.faces if zona[f] == nombre]
-        indices = {w: i for i, w in enumerate(dict.fromkeys(w for f in caras for w in f.verts))}
-        malla = bpy.data.meshes.new(nombre)
-        malla.from_pydata([w.co[:] for w in indices], [], [[indices[w] for w in f.verts] for f in caras])
-        for m in materiales:
-            malla.materials.append(m)
-        malla.polygons.foreach_set("material_index", [f.material_index for f in caras])
-        malla.polygons.foreach_set("use_smooth", [True] * len(caras))
-        malla.normals_split_custom_set_from_vertices([w.normal[:] for w in indices])
-        objetos[nombre] = bpy.data.objects.new(nombre, malla)
-        bpy.context.scene.collection.objects.link(objetos[nombre])
-    return objetos
+def vestir(piezas, tela, suyos, mat):
+    """Trozo de ropa interior de una zona, con su grosor y su canto."""
+    v, cuadros = piezas.v, piezas.cuadros
+    fuera = v + piezas.n * GROSOR[tela]
+    # El canto va donde el borde de la tela toca otra cosa, no donde cambia la zona del cuerpo.
+    vecinas = {}
+    for i in np.flatnonzero(piezas.material == tela):
+        for a, b in zip(cuadros[i], np.roll(cuadros[i], -1)):
+            if a != b:
+                vecinas.setdefault((min(a, b), max(a, b)), []).append((i, a, b))
+    canto = [(a, b) for (i, a, b), *otras in vecinas.values() if not otras and suyos[i]]
+    n = len(v)
+    todos = np.r_[cuadros[suyos] + n, np.array([(a, b, b + n, a + n) for a, b in canto]).reshape(-1, 4)]
+    return pieza(mat, np.r_[v, fuera], todos, np.r_[piezas.n, piezas.n])
+
+
+def rasgos(cuerpo, v, malla, texturas):
+    """Ojos, pestañas, cejas y fondo de la boca de la cara genérica."""
+    foto = ojos.generico()
+    y, x = np.mgrid[-1 : 1 : 512j, -1 : 1 : 512j]
+    foto *= np.where(np.hypot(x, y)[..., None] < 0.505, [0.95, 0.72, 0.62], 1)  # iris castaño
+    guardar(np.concatenate([foto, foto], 1), texturas / "ojos.jpg")
+    m_ojos = material("ojos", texturas / "ojos.jpg", rugosidad=0.08, brillo=0.3)
+    m_pestanas = material("pestanas", color=(0.012, 0.009, 0.008), rugosidad=0.8, doble=True)
+    opacidad = leer(recurso("ceja.png"), 4)[..., 3]
+    guardar(np.tile([0.15, 0.10, 0.075], (*opacidad.shape, 1)), texturas / "cejas.png", opacidad)
+    m_cejas = material("cejas", texturas / "cejas.png", rugosidad=0.8, brillo=0.2, alfa="mezcla", doble=True)
+    m_boca = material("boca", color=(0.20, 0.065, 0.06), rugosidad=0.9, brillo=0, doble=True)
+
+    iris = []
+    for lado, l in zip(ojos.LADOS, "rl"):
+        delante = (v[PUNTOS[f"parpado_sup_{lado}"], 1] + v[PUNTOS[f"parpado_inf_{lado}"], 1]) / 2
+        iris.append(cuerpo.articulacion(v, f"{l}-eye") * [1, 0, 1] + [0, delante, 0])
+    centros = ojos.colocar(malla, iris)
+    malla = ojos.despejar(malla, centros)
+    globos, c_globos, uv_globos = ojos.globos(malla, centros)
+    pelitos, c_pelitos = ojos.pestanas(malla, centros)
+    pelos, c_pelos, uv_pelos = cejas(v)
+    pelos[:, 1] -= 0.0006
+    al_frente = np.tile([0.0, -1.0, 0.0], (len(pelitos), 1))
+    return malla, [
+        pieza(m_ojos, globos, c_globos, normales(globos, triangular(c_globos)), uv_globos[c_globos.ravel()]),
+        pieza(m_pestanas, pelitos, c_pelitos, al_frente),
+        pieza(m_cejas, pelos, c_pelos, normales(pelos, triangular(c_pelos)), uv_pelos),
+        tapon(m_boca, v[PUNTOS["boca_izq"]], v[PUNTOS["boca_der"]]),
+    ]
+
+
+def material_de_la_piel(piezas, corte):
+    """Texturas de la piel de todo el cuerpo. El relieve se desvanece junto al corte del cuello."""
+    TEXTURAS.mkdir(parents=True, exist_ok=True)
+    luz = piel.oclusion(piezas.v, piezas.cuadros, piezas.n)
+    altura = (piezas.v - corte[0]) @ unidad(corte[1])
+    lejos = np.abs(piezas.v[:, 0]) > 0.12
+    fuerza = np.where(lejos, 1, escalon(np.abs(altura), 0.002, 0.02) * np.where(altura > 0, 0.35, 1))
+    en_la_cara = escalon(piezas.v[:, 2], corte[0][2] - 0.1, corte[0][2] + 0.02)
+    capas, dentro = piel.en_la_textura(np.c_[luz, fuerza, en_la_cara], piezas.cuadros, piezas.uv)
+    luz, fuerza, en_la_cara = np.split(piel.ampliar(capas), 3, axis=-1)
+    muestra = piel.ampliar(dentro) & (en_la_cara[..., 0] < 0.01)
+    guardar(piel.color(luz, en_la_cara, muestra), TEXTURAS / "piel.jpg")
+    guardar(piel.relieve(fuerza), TEXTURAS / "piel-relieve.jpg")
+    m = material(
+        "piel", TEXTURAS / "piel.jpg", color=np.divide(TONO, piel.MEDIA),
+        relieve=TEXTURAS / "piel-relieve.jpg", rugosidad=0.55, brillo=0.4,
+    )
+    m["color_medio"] = piel.MEDIA
+    return m
 
 
 def ancla(nombre, matriz):
-    objeto = bpy.data.objects.new(nombre, None)
-    objeto.matrix_world = matriz
-    bpy.context.scene.collection.objects.link(objeto)
+    objeto_vacio = bpy.data.objects.new(nombre, None)
+    objeto_vacio.matrix_world = matriz
+    bpy.context.scene.collection.objects.link(objeto_vacio)
 
 
 def anclas_de_la_cabeza(cuerpo, v):
@@ -301,26 +364,53 @@ def poner_anclas(cuerpo, v):
 
 def main():
     medidas = json.loads((RAIZ / "privado/medidas.json").read_text(encoding="utf-8"))
+    pedidas = {nombre: cm / 100 for nombre, cm in medidas.items()}
     activar_mpfb()
-    cuerpo, v = mejor_cuerpo({nombre: cm / 100 for nombre, cm in medidas.items()})
-    finales = cuerpo.medir(v)
-    informe = {k: {"pedida": medidas[k], "modelo": round(float(finales[k]) * 100, 1)} for k in medidas}
+    cuerpo, v = mejor_cuerpo(pedidas)
+    meta, finales = objetivo(cuerpo, pedidas), cuerpo.medir(v)
+    informe = {
+        k: {n: round(float(m[k]) * 100, 1) for n, m in (("mia", pedidas), ("objetivo", meta), ("modelo", finales))}
+        for k in medidas
+    }
+    bpy.ops.wm.read_factory_settings(use_empty=True)
 
-    bm, zona = construir(cuerpo, v)
-    piel = material("piel", (0.62, 0.56, 0.51), 0.6)
-    tela = material("ropa_interior", (0.20, 0.21, 0.23), 0.9)
-    separar(bm, zona, [piel, tela])
+    cortes, semillas, ropa = planos(cuerpo, v)
+    piezas = construir(cuerpo, v, cortes, semillas, ropa)
+    m_piel = material_de_la_piel(piezas, cortes["cabeza"])
+    telas = {
+        TELA: material("ropa_interior", color=(0.045, 0.048, 0.055), rugosidad=0.9, brillo=0.2),
+        GOMA: material("ropa_interior_goma", color=(0.10, 0.105, 0.115), rugosidad=0.75, brillo=0.3),
+    }
+    cara, sueltas = rasgos(cuerpo, v, malla_de_la_cabeza(piezas), TEXTURAS)
+    for zona in semillas:
+        suyos = piezas.zona == zona
+        if zona == "cabeza":
+            trozos = [pieza(m_piel, cara.v, cara.cuadros, piezas.n[np.unique(piezas.cuadros[suyos])], cara.uv)]
+            trozos += sueltas
+        else:
+            desnudos = suyos & (piezas.material == PIEL)
+            trozos = []
+            if desnudos.any():
+                trozos.append(
+                    pieza(m_piel, piezas.v, piezas.cuadros[desnudos], piezas.n, piezas.uv[desnudos])
+                )
+            for tela, mat in telas.items():
+                vestidos = suyos & (piezas.material == tela)
+                if vestidos.any():
+                    trozos.append(vestir(piezas, tela, vestidos, mat))
+        objeto(zona, trozos)
     poner_anclas(cuerpo, v)
-
-    revision.fotografiar(REVISION, "maniqui", finales["altura"])
-    revision.fotografiar(REVISION, "maniqui-zonas", finales["altura"], por_objeto=True)
     (REVISION / "maniqui-medidas.json").write_text(json.dumps(informe, indent=2), encoding="utf-8")
 
-    malas = [k for k, m in informe.items() if abs(m["pedida"] - m["modelo"]) > TOLERANCIA_CM]
+    malas = [k for k, m in informe.items() if abs(m["objetivo"] - m["modelo"]) > TOLERANCIA_CM]
     if malas:
         raise SystemExit(f"Medidas fuera de tolerancia: {', '.join(malas)}")
-    bpy.ops.export_scene.gltf(filepath=str(SALIDA), export_format="GLB", export_yup=True)
+    bpy.ops.export_scene.gltf(
+        filepath=str(SALIDA), export_format="GLB", export_yup=True, export_extras=True,
+        export_image_format="AUTO",
+    )
     print(f"{SALIDA.relative_to(RAIZ)}: {SALIDA.stat().st_size} bytes")
+    revision.maniqui(REVISION, SALIDA, float(finales["altura"]))
 
 
 if __name__ == "__main__":

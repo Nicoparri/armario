@@ -3,24 +3,32 @@
 import math
 
 import numpy as np
+from recursos import recurso
 
 from .geometria import dibujar, escalon
-from .imagen import muestrear
-from .malla import Malla, es_cuenca
+from .imagen import leer, muestrear
+from .malla import Malla
 
 RADIO = 0.018  # algo más plano que un ojo real, para que llene el hueco entre los párpados
 DISCO = 0.0138  # radio que cubre la textura; el iris ocupa la mitad
 LADOS = ("der", "izq")
 
 
-def colocar(camara, malla, iris, referencias):
-    """Centro de cada ojo: detrás de los párpados y con el iris donde está en la foto."""
-    centros = []
+def segun_la_foto(camara, iris, referencias):
+    """Dónde queda cada iris de la foto a la altura de los párpados."""
+    puntos = []
     for lado in LADOS:
         rayo, origen = camara.rayo(iris[lado]), camara.posicion
         delante = (referencias[f"parpado_sup_{lado}"][1] + referencias[f"parpado_inf_{lado}"][1]) / 2
-        punto = origen + rayo * (delante - origen[1]) / rayo[1]
-        centro = np.array([punto[0], delante + RADIO, punto[2]])
+        puntos.append(origen + rayo * (delante - origen[1]) / rayo[1])
+    return puntos
+
+
+def colocar(malla, puntos):
+    """Centro de cada ojo: justo detrás de los párpados, con el iris en el punto indicado."""
+    centros = []
+    for punto in puntos:
+        centro = punto + [0, RADIO, 0]
         d = np.abs(malla.v - centro)
         parpados = malla.v[(d[:, 0] < 0.017) & (d[:, 2] < 0.009) & (malla.v[:, 1] < centro[1] - 0.002)]
         while np.linalg.norm(parpados - centro, axis=1).min() < RADIO + 0.0001:
@@ -31,7 +39,7 @@ def colocar(camara, malla, iris, referencias):
 
 def despejar(malla, centros):
     """Retira la piel del interior de la cuenca que quedaría por delante del ojo."""
-    cuenca = es_cuenca(malla)
+    cuenca = malla.cuenca
     dentro = np.zeros(len(malla.v), bool)
     dentro[malla.cuadros[cuenca]] = True
     dentro[malla.cuadros[~cuenca]] = False
@@ -41,7 +49,7 @@ def despejar(malla, centros):
         detras = centro[1] - np.sqrt(np.maximum(hondo, 0)) + 0.002
         mueve = dentro & (hondo > 0) & (v[:, 1] < detras)
         v[mueve, 1] = detras[mueve]
-    return Malla(v, malla.cuadros, malla.uv)
+    return malla.con_forma(v)
 
 
 def globos(malla, centros):
@@ -71,38 +79,41 @@ def globos(malla, centros):
     return np.concatenate(vertices), np.concatenate(caras), np.concatenate(uv)
 
 
+def generico(lado=512):
+    """Ojo de MakeHuman recortado con el mismo encuadre que cada disco de `textura`."""
+    eje = (np.arange(lado) + 0.5) / lado * 468
+    x, y = np.meshgrid(eje, eje)
+    return muestrear(leer(recurso("ojo.png")), 63 + x, 494 + y)
+
+
 def textura(foto, iris, lado=512):
-    """Un disco por ojo: iris de la foto, pupila y esclerótica."""
-    azar = np.random.default_rng(1)
+    """Un disco por ojo: el color del iris de la foto con las fibras y el blanco de uno genérico."""
+    ojo = generico(lado)
     eje = (np.arange(lado) + 0.5) / lado * 2 - 1
     x, y = np.meshgrid(eje, eje)
-    distancia, angulo = np.hypot(x, y), np.arctan2(y, x)
-    r = distancia / 0.5
+    r = np.hypot(x, y) / 0.5
+    brillo, anillo = ojo.mean(-1), np.clip(r * 60, 0, 90).astype(int)
+    medio = np.bincount(anillo.ravel(), brillo.ravel()) / np.maximum(np.bincount(anillo.ravel()), 1)
+    fibras = np.clip(brillo / medio[anillo], 0.6, 1.6) ** 0.8
+    fibras = np.where((r > 0.36) & (r < 0.97), fibras, 1)
     discos = []
     for nombre in LADOS:
         perfil = _anillos(foto, iris[nombre], iris["radio"])
         i = np.clip(r / 1.12 * (len(perfil) - 1), 0, len(perfil) - 1.01)
         base, resto = i.astype(int), (i % 1)[..., None]
         color = perfil[base] * (1 - resto) + perfil[base + 1] * resto
-        # Las fibras dan detalle donde no hay foto: lo que tapan los párpados y el reflejo.
-        for frecuencia, fuerza in ((9, 0.02), (23, 0.03), (47, 0.035), (90, 0.03)):
-            fase = azar.uniform(0, 2 * math.pi, 3)
-            onda = frecuencia * angulo + fase[0] + 2.2 * np.sin(3 * angulo + fase[1]) + r * fase[2] * 1.5
-            fibra = fuerza * np.sin(onda) * np.sin(np.clip(r, 0, 1.05) * math.pi / 1.05)
-            color = color + fibra[..., None]
+        color = color * fibras[..., None]
         cx, cy = iris[nombre]
         real = muestrear(foto, cx + x * 2 * iris["radio"], cy + y * 2 * iris["radio"])
         reflejo = escalon(real.mean(-1) / perfil[base].mean(-1), 1.2, 1.35)
         visible = (1 - escalon(np.abs(y) * 2, 0.35, 0.5)) * (1 - reflejo) * (r < 1.05)
-        color = color + (real - color) * 0.8 * visible[..., None]
+        color = color + (real - color) * 0.55 * visible[..., None]
         color = color * (1 - 0.38 * escalon(r, 0.82, 1.0))[..., None]
-        pupila = (1 - escalon(r, 0.27, 0.34))[..., None]
+        pupila = (1 - escalon(r, 0.33, 0.39))[..., None]
         color = color * (1 - pupila) + np.array([0.03, 0.03, 0.035]) * pupila
-        rojez = np.array([0.04, 0.09, 0.09]) * escalon(distancia, 0.7, 1.0)[..., None]
-        blanco = np.array([0.63, 0.58, 0.56]) - rojez
         fuera = escalon(r, 0.95, 1.07)[..., None]
-        sombra = 1 - 0.4 * escalon(-y, 0.15, 0.60)  # la del párpado superior
-        discos.append((color * (1 - fuera) + blanco * fuera) * sombra[..., None])
+        sombra = 1 - 0.45 * escalon(-y, 0.10, 0.50)  # la del párpado superior
+        discos.append((color * (1 - fuera) + ojo * [0.96, 0.92, 0.90] * fuera) * sombra[..., None])
     return np.concatenate(discos, axis=1)
 
 

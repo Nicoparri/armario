@@ -5,8 +5,9 @@ from pathlib import Path
 import bpy
 import numpy as np
 from cuerpo import activar_mpfb, unidad
+from mathutils.kdtree import KDTree
 
-from .geometria import Camara, escalon, normales, triangular, vector_de_giro
+from .geometria import ESPEJO, Camara, escalon, vector_de_giro
 
 FOTOS = {"frente": 0, "tres_cuartos": 32, "perfil": 88}  # giro aproximado de cada una, en grados
 CONTORNOS = [
@@ -26,28 +27,36 @@ OPUESTOS = [
     ("uncompress", "compress"),
 ]
 
-# Dónde está cada punto en la cabeza de partida: vista y milímetros desde el punto medio de los
-# ojos, hacia la izquierda (de frente) o hacia delante (de perfil) y hacia arriba.
-SEPARACION = 34.6  # del centro a cada ojo, en la cabeza con la que se tomaron
-EN_EL_CENTRO = {
-    "nariz_punta": ("perfil", 40.2, -37.1),
-    "entrecejo": ("perfil", 22.2, 4.9),
-    "subnasal": ("perfil", 31.2, -49.1),
-    "surco_menton": ("perfil", 24.2, -89.1),
-    "menton_frente": ("perfil", 23.2, -102.1),
-    "boca_centro": ("frente", 0, -70.5),
-}
-A_LOS_LADOS = {
-    "ojo_ext": ("frente", 50, -2.1),
-    "ojo_int": ("frente", 20, -3.6),
-    "parpado_sup": ("frente", 37, 1.9),
-    "parpado_inf": ("frente", 36, -5.3),
-    "aleta": ("frente", 21.3, -40.1),
-    "boca": ("frente", 26.5, -71.6),
-    "oreja_arriba": ("perfil", -80.8, 6.9),
-    "oreja_atras": ("perfil", -96.3, -12.1),
-    "oreja_lobulo": ("perfil", -74.8, -47.1),
-    "trago": ("perfil", -70.8, -25.1),
+# Vértice de MPFB que corresponde a cada punto marcado en las fotos.
+PUNTOS = {
+    "nariz_punta": 5134,
+    "entrecejo": 169,
+    "subnasal": 317,
+    "surco_menton": 724,
+    "menton_frente": 5211,
+    "boca_centro": 523,
+    "labio_sup": 362,
+    "labio_inf": 5337,
+    "ojo_ext_der": 6780,
+    "ojo_int_der": 4869,
+    "parpado_sup_der": 1,
+    "parpado_inf_der": 6774,
+    "aleta_der": 336,
+    "boca_der": 429,
+    "oreja_arriba_der": 5413,
+    "oreja_atras_der": 5419,
+    "oreja_lobulo_der": 5743,
+    "trago_der": 5616,
+    "ojo_ext_izq": 13376,
+    "ojo_int_izq": 11487,
+    "parpado_sup_izq": 6785,
+    "parpado_inf_izq": 13370,
+    "aleta_izq": 7098,
+    "boca_izq": 7189,
+    "oreja_arriba_izq": 12012,
+    "oreja_atras_izq": 12018,
+    "oreja_lobulo_izq": 12340,
+    "trago_izq": 12213,
 }
 
 RIGIDEZ = 1.6  # cuánto cuesta alejarse de la cabeza de partida
@@ -91,50 +100,17 @@ def cargar_objetivos(cuerpo, v):
         else:
             controles.append((nombre, deltas.pop(nombre), None))
 
-    malla = objeto.data
-    uv = np.empty(len(malla.loops) * 2)
-    malla.uv_layers[0].data.foreach_get("uv", uv)
     bpy.data.objects.remove(objeto)
-    return controles, uv.reshape(-1, 4, 2)
-
-
-def puntos_de_la_malla(cuerpo, v):
-    """Vértice de la malla que corresponde a cada punto marcado en las fotos.
-
-    Las posiciones, en milímetros, son las de la cabeza de partida: se refieren al ojo y a la
-    nariz para que sirvan con cualquier estatura.
-    """
-    ojos = (cuerpo.articulacion(v, "l-eye") + cuerpo.articulacion(v, "r-eye")) / 2
-    mm = (v - [0, ojos[1], ojos[2]]) * 1000
-    k = (cuerpo.articulacion(v, "l-eye")[0] - ojos[0]) * 1000 / SEPARACION
-    cuadros = np.array([f for f in cuerpo.caras if cuerpo.de_cuerpo[list(f)].all()])
-    n = normales(v, triangular(cuadros))
-    piel = cuerpo.de_cuerpo & (mm[:, 2] > -170)
-
-    def cerca(vista, a, z, lado=0):
-        a, z = a * k, z * k
-        if vista == "frente":
-            distancia, fondo = np.hypot(mm[:, 0] - a, mm[:, 2] - z), mm[:, 1]
-            validos = n[:, 1] < 0.3
-        else:
-            distancia, fondo = np.hypot(-mm[:, 1] - a, mm[:, 2] - z), -np.abs(mm[:, 0])
-            validos = mm[:, 0] * lado > 0 if lado else np.abs(mm[:, 0]) < 1
-        i = np.flatnonzero(piel & validos & (distancia < 7))
-        return i[np.argmin(distancia[i] + 0.3 * (fondo[i] - fondo[i].min()))]
-
-    labios = np.array(cuerpo.grupos["lips"])
-    labios = labios[np.abs(mm[labios, 0]) < 1]
-    puntos = {nombre: cerca(*donde) for nombre, donde in EN_EL_CENTRO.items()}
-    puntos["labio_sup"] = labios[np.argmax(mm[labios, 2])]
-    puntos["labio_inf"] = labios[np.argmin(mm[labios, 2])]
-    for lado, s in (("der", -1), ("izq", 1)):
-        for nombre, (vista, a, z) in A_LOS_LADOS.items():
-            puntos[f"{nombre}_{lado}"] = cerca(vista, a * s if vista == "frente" else a, z, s)
-    return puntos
+    return controles
 
 
 def es_oreja(punto):
     return punto.startswith(("oreja", "trago"))
+
+
+def tolerancia(punto):
+    """Error que se admite: mucho en las orejas y casi nada en los ojos."""
+    return 2.2 if es_oreja(punto) else 0.35 if punto.startswith(("parpado", "ojo")) else 1
 
 
 class Ajuste:
@@ -143,7 +119,7 @@ class Ajuste:
     def __init__(self, cuerpo, v, marcas, tamanos, controles, corte):
         self.cuerpo, self.partida, self.marcas, self.controles = cuerpo, v, marcas, controles
         self.fotos = list(FOTOS)
-        self.puntos = puntos_de_la_malla(cuerpo, v)
+        self.puntos = PUNTOS
         self.focales = {
             f: marcas["focal_35mm"] / 43.27 * np.hypot(*tamanos[f]) for f in self.fotos
         }
@@ -155,7 +131,11 @@ class Ajuste:
         cortadas = (self.sobre_corte[caras].min(1) < 0) & (self.sobre_corte[caras].max(1) > 0)
         # El borde del cuello no se mueve: tiene que encajar con el maniquí.
         self.libertad = escalon(self.sobre_corte, 0.004, 0.026)
-        self.libertad[np.unique(caras[cortadas])] = 0
+        fijos = np.zeros(len(v), bool)
+        for _ in range(2):  # dos filas de caras, porque la malla se subdivide
+            fijos[caras[cortadas]] = True
+            cortadas = fijos[caras].any(1)
+        self.libertad[fijos] = 0
 
         cerca = self.sobre_corte > -0.03
         ojos = cuerpo.mascara("helper-l-eye") | cuerpo.mascara("helper-r-eye")
@@ -226,7 +206,7 @@ class Ajuste:
             marcados = self.marcas[foto]["puntos"]
             error = proyectados[foto][self.indice[[self.puntos[k] for k in marcados]]]
             error = error - np.array(list(marcados.values()))
-            r.append((error / [[9 if es_oreja(k) else 4] for k in marcados]).ravel())
+            r.append((error / [[4 * tolerancia(k)] for k in marcados]).ravel())
         nuevas = []
         for i, (foto, cual) in enumerate(CONTORNOS):
             curva, n = self._contorno(foto, cual, proyectados[foto])
@@ -275,7 +255,7 @@ class Ajuste:
         tirones = {}  # vértice: lista de (cámara, píxel, normal o None, margen)
         for foto in self.fotos:
             for nombre, pixel in self.marcas[foto]["puntos"].items():
-                tiron = (self.camara(foto), np.array(pixel, float), None, 2 if es_oreja(nombre) else 1)
+                tiron = (self.camara(foto), np.array(pixel, float), None, tolerancia(nombre))
                 tirones.setdefault(self.puntos[nombre], []).append(tiron)
         _, siluetas = self.residuos(self.parametros, self.pesos, v=v[self.activos])
         for (foto, cual), elegidos in zip(CONTORNOS, siluetas):
@@ -347,6 +327,23 @@ class Ajuste:
             np.add.at(suma, b, d[a])
             d = np.where(mueve, (d + suma / np.maximum(vecinos, 1)) / 2, d)
         return self.partida + d
+
+    def armonizar(self, v, parecido):
+        """Cara simétrica y a medio camino entre la de las fotos y la ideal de partida.
+
+        Los ojos, que son lo que más identifica, se quedan como en las fotos.
+        """
+        arbol = KDTree(len(v))
+        for i, p in enumerate(self.cuerpo.base):
+            arbol.insert(p, i)
+        arbol.balance()
+        pareja = np.array([arbol.find(p)[1] for p in self.cuerpo.base * ESPEJO])
+        cambio = v - self.partida
+        cambio = (cambio + cambio[pareja] * ESPEJO) / 2
+        ojos = [self.partida[self.puntos[f"parpado_sup_{lado}"]] for lado in ("izq", "der")]
+        lejos = np.min([np.linalg.norm(self.partida - ojo, axis=1) for ojo in ojos], axis=0)
+        parecido = 1 - (1 - parecido) * escalon(lejos, 0.018, 0.045)
+        return self.partida + parecido[:, None] * cambio
 
     def errores(self, v):
         """Error medio de los puntos en cada foto, en píxeles."""

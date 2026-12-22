@@ -2,6 +2,8 @@
 
 import numpy as np
 
+ESPEJO = np.array([-1, 1, 1])
+
 
 def escalon(t, a, b):
     """Paso suave de 0 a 1 entre a y b."""
@@ -30,30 +32,37 @@ def aristas_de(cuadros):
 
 def dibujar(xy, z, triangulos, ancho, alto):
     """Triángulo visible en cada píxel (-1 si ninguno), sus baricéntricas y la profundidad."""
-    cual = -np.ones((alto, ancho), np.int32)
-    fondo = np.full((alto, ancho), np.inf)
-    pesos = np.zeros((alto, ancho, 3), np.float32)
-    puntos, hondo = xy[triangulos], z[triangulos]
-    menor = np.floor(puntos.min(1)).astype(int)
-    mayor = np.ceil(puntos.max(1)).astype(int)
-    for k in range(len(triangulos)):
-        x0, y0 = max(menor[k, 0], 0), max(menor[k, 1], 0)
-        x1, y1 = min(mayor[k, 0], ancho - 1), min(mayor[k, 1], alto - 1)
-        a, b, c = puntos[k]
-        area = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
-        if x1 < x0 or y1 < y0 or abs(area) < 1e-12:
-            continue
-        x, y = np.meshgrid(np.arange(x0, x1 + 1), np.arange(y0, y1 + 1))
-        u = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / area
-        v = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / area
+    cual = np.full(alto * ancho, -1, np.int32)
+    fondo = np.full(alto * ancho, np.inf)
+    pesos = np.zeros((alto * ancho, 3), np.float32)
+    puntos = xy[triangulos]
+    menor = np.maximum(np.floor(puntos.min(1)).astype(int), 0)
+    mayor = np.minimum(np.ceil(puntos.max(1)).astype(int), [ancho - 1, alto - 1])
+    lados = mayor - menor + 1
+    a, b, c = puntos[:, 0], puntos[:, 1], puntos[:, 2]
+    area = (b[:, 1] - c[:, 1]) * (a[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (a[:, 1] - c[:, 1])
+    validos = np.flatnonzero((lados > 0).all(1) & (np.abs(area) >= 1e-12))
+    # Se prueban de golpe todos los píxeles del rectángulo de muchos triángulos.
+    tandas = np.cumsum(lados[validos].prod(1)) // 3_000_000
+    for tanda in np.unique(tandas):
+        grupo = validos[tandas == tanda]
+        cuantos = lados[grupo].prod(1)
+        k = np.repeat(grupo, cuantos)
+        orden = np.arange(len(k)) - np.repeat(np.cumsum(cuantos) - cuantos, cuantos)
+        x, y = menor[k, 0] + orden % lados[k, 0], menor[k, 1] + orden // lados[k, 0]
+        dx, dy = x - c[k, 0], y - c[k, 1]
+        u = ((b[k, 1] - c[k, 1]) * dx + (c[k, 0] - b[k, 0]) * dy) / area[k]
+        v = ((c[k, 1] - a[k, 1]) * dx + (a[k, 0] - c[k, 0]) * dy) / area[k]
         w = 1 - u - v
-        zz = u * hondo[k, 0] + v * hondo[k, 1] + w * hondo[k, 2]
-        ventana = np.s_[y0 : y1 + 1, x0 : x1 + 1]
-        dentro = (u >= -1e-5) & (v >= -1e-5) & (w >= -1e-5) & (zz < fondo[ventana])
-        fondo[ventana][dentro] = zz[dentro]
-        cual[ventana][dentro] = k
-        pesos[ventana][dentro] = np.stack([u, v, w], -1)[dentro]
-    return cual, pesos, fondo
+        dentro = (u >= -1e-5) & (v >= -1e-5) & (w >= -1e-5)
+        k, u, v, w, pixel = k[dentro], u[dentro], v[dentro], w[dentro], (y * ancho + x)[dentro]
+        zz = (z[triangulos[k]] * np.stack([u, v, w], 1)).sum(1)
+        cerca = np.lexsort((k, zz, pixel))
+        cerca = cerca[np.r_[True, np.diff(pixel[cerca]) > 0]] if len(cerca) else cerca
+        cerca = cerca[zz[cerca] < fondo[pixel[cerca]]]
+        fondo[pixel[cerca]], cual[pixel[cerca]] = zz[cerca], k[cerca]
+        pesos[pixel[cerca]] = np.stack([u, v, w], 1)[cerca]
+    return cual.reshape(alto, ancho), pesos.reshape(alto, ancho, 3), fondo.reshape(alto, ancho)
 
 
 def girar(r):

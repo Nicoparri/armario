@@ -1,5 +1,8 @@
 /** @jest-environment node */
+import { readFileSync } from 'node:fs';
 import { leerGlb } from './leer-glb';
+
+const RUTA = 'public/models/maniqui.glb';
 
 const lados = (zona: string) => [`${zona}_izq`, `${zona}_der`];
 const ZONAS = [
@@ -13,7 +16,7 @@ const ANCLAS = ['anchor_gorra', 'anchor_gafas', 'anchor_muneca_izq', 'anchor_mun
 
 /** Contrato de `docs/arquitectura.md`, apartado 4. No comprueba ni contiene medidas personales. */
 describe('maniqui.glb', () => {
-  const { gltf, json, bytes, nodo, caja, triangulos } = leerGlb('public/models/maniqui.glb');
+  const { gltf, json, bytes, nodo, caja, triangulos } = leerGlb(RUTA);
   const centro = (nombre: string, eje: number) => (caja(nombre).min[eje] + caja(nombre).max[eje]) / 2;
 
   it('tiene exactamente las zonas y anclas del contrato', () => {
@@ -62,11 +65,27 @@ describe('maniqui.glb', () => {
     }
   });
 
-  it('pesa poco y no lleva texturas ni datos de más', () => {
+  it('tiene los materiales del contrato y la app puede cambiar el tono de la piel', () => {
+    expect(gltf.materials?.map(({ name }) => name).sort()).toEqual([
+      'boca',
+      'cejas',
+      'ojos',
+      'pestanas',
+      'piel',
+      'ropa_interior',
+      'ropa_interior_goma',
+    ]);
+    const { extras, pbrMetallicRoughness } = gltf.materials!.find(({ name }) => name === 'piel')!;
+    expect(extras?.color_medio).toBe(0.75);
+    expect(pbrMetallicRoughness?.baseColorTexture).toBeDefined();
+    expect(pbrMetallicRoughness?.baseColorFactor).toHaveLength(4);
+  });
+
+  it('pesa poco y no lleva metadatos', () => {
     expect(bytes).toBeLessThanOrEqual(5 * 1024 * 1024);
-    expect(triangulos).toBeLessThan(60_000);
-    expect(gltf.images).toBeUndefined();
-    expect(gltf.materials?.map(({ name }) => name).sort()).toEqual(['piel', 'ropa_interior']);
-    expect(json).not.toMatch(/extras|[A-Z]:\\\\|\/Users\//);
+    expect(triangulos).toBeLessThan(120_000);
+    expect(json.match(/"extras"/g)).toHaveLength(1);
+    expect(json).not.toMatch(/[A-Z]:\\\\|\/Users\//);
+    expect(readFileSync(RUTA).toString('latin1')).not.toMatch(/Exif|eXIf/);
   });
 });

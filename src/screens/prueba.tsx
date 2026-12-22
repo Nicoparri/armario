@@ -36,7 +36,11 @@ export function Prueba() {
       {cargando ? (
         <View style={styles.hueco} />
       ) : (
-        <Visor modelo={importado?.url ?? rutaPublica('models/ejemplo.glb')} colorTexto={colors.text} />
+        <Visor
+          modelo={importado?.url ?? rutaPublica('models/ejemplo.glb')}
+          colorTexto={colors.text}
+          colorFondo={colors.background}
+        />
       )}
 
       <Text style={color}>{importado ? `Importado: ${importado.nombre}` : 'Modelo de ejemplo'}</Text>

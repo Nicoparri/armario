@@ -15,8 +15,11 @@ type Gltf = {
   nodes: Nodo[];
   meshes: { primitives: { attributes: Record<string, number>; indices: number; material: number }[] }[];
   accessors: { count: number; min?: Vector; max?: Vector }[];
-  materials?: { name: string }[];
-  images?: unknown[];
+  materials?: {
+    name: string;
+    extras?: Record<string, unknown>;
+    pbrMetallicRoughness?: { baseColorFactor?: number[]; baseColorTexture?: unknown };
+  }[];
 };
 
 export type Caja = { min: Vector; max: Vector };

@@ -4,36 +4,10 @@ import math
 
 import bpy
 import numpy as np
+from cabeza.escena import tenir
 from cabeza.imagen import guardar, leer
 from mathutils import Matrix, Vector
-
-VISTAS = {"frente": 0, "tres-cuartos": 40, "lado": 90, "espalda": 180}
-
-
-def fotografiar(carpeta, prefijo, altura, por_objeto=False):
-    carpeta.mkdir(parents=True, exist_ok=True)
-    escena = bpy.context.scene
-    escena.render.engine = "BLENDER_WORKBENCH"
-    escena.render.resolution_x, escena.render.resolution_y = 620, 1000
-    sombreado = escena.display.shading
-    sombreado.light = "STUDIO"
-    sombreado.show_cavity = not por_objeto
-    sombreado.color_type = "RANDOM" if por_objeto else "MATERIAL"
-    escena.world = escena.world or bpy.data.worlds.new("fondo")
-
-    camara = bpy.data.objects.new("camara", bpy.data.cameras.new("camara"))
-    escena.collection.objects.link(camara)
-    camara.data.type = "ORTHO"
-    camara.data.ortho_scale = altura * 1.08
-    escena.camera = camara
-    for nombre, grados in VISTAS.items():
-        a = math.radians(grados)
-        camara.location = (4 * math.sin(a), -4 * math.cos(a), altura / 2)
-        camara.rotation_euler = (math.pi / 2, 0, a)
-        escena.render.filepath = str(carpeta / f"{prefijo}-{nombre}.png")
-        bpy.ops.render.render(write_still=True)
-    bpy.data.objects.remove(camara)
-
+from piel import MEDIA
 
 def iluminar():
     """Luz de estudio parecida a la del visor de la app."""
@@ -70,12 +44,12 @@ def _disparar(ruta, matriz, lente, tamano):
     bpy.data.objects.remove(camara)
 
 
-def retratar(ruta, grados, centro, alto=0.34, distancia=1.6):
-    """Primer plano de la cabeza girada unos grados alrededor de su eje."""
+def retratar(ruta, grados, centro, alto=0.34, distancia=1.6, tamano=(600, 700)):
+    """Vista desde unos grados a la derecha del frente, con `alto` metros de arriba abajo."""
     a = math.radians(grados)
     lugar = Vector(centro) + distancia * Vector((math.sin(a), -math.cos(a), 0))
     giro = Matrix.Rotation(a, 4, "Z") @ Matrix.Rotation(math.pi / 2, 4, "X")
-    _disparar(ruta, Matrix.Translation(lugar) @ giro, distancia / alto, (600, 700))
+    _disparar(ruta, Matrix.Translation(lugar) @ giro, distancia / alto, tamano)
 
 
 def desde_la_foto(ruta, camara):
@@ -155,6 +129,24 @@ def _tira(rutas, salida):
         ruta.unlink()
 
 
+def maniqui(carpeta, ruta, altura):
+    """El maniquí exportado: cuerpo entero por los cuatro lados y la cara de cerca."""
+    carpeta.mkdir(parents=True, exist_ok=True)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    ancla = _importar(ruta)["anchor_gorra"]
+    bpy.context.view_layer.update()
+    lugar = ancla.matrix_world.translation
+    iluminar()
+    for nombre, centro, alto, tamano, grados in (
+        ("maniqui", (0, 0, altura / 2), altura * 1.06, (840, 1200), (0, 40, 90, 180)),
+        ("maniqui-cara", (0, lugar.y, lugar.z - 0.07), 0.36, (700, 800), (0, 45, 90, 180)),
+    ):
+        rutas = [carpeta / f"_{nombre}{g}.png" for g in grados]
+        for salida, g in zip(rutas, grados):
+            retratar(salida, g, centro, alto, distancia=alto * 4.5, tamano=tamano)
+        _tira(rutas, carpeta / f"{nombre}.png")
+
+
 def cabeza(carpeta, ruta_cabeza, ruta_maniqui, tono, camaras, fotos):
     """Mi cabeza exportada, puesta en el maniquí: sola, con accesorios y junto a las fotos."""
     carpeta.mkdir(parents=True, exist_ok=True)
@@ -163,8 +155,7 @@ def cabeza(carpeta, ruta_cabeza, ruta_maniqui, tono, camaras, fotos):
     accesorios = _accesorios(*(maniqui[n] for n in ("cabeza", "anchor_gorra", "anchor_gafas")))
     for nombre in ("cabeza", "anchor_gorra", "anchor_gafas"):
         bpy.data.objects.remove(maniqui[nombre])
-    piel = next(n for n in bpy.data.materials["piel"].node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    piel.inputs["Base Color"].default_value = (*tono, 1)
+    tenir(bpy.data.materials["piel"], np.divide(tono, MEDIA))
     mia = _importar(ruta_cabeza)
     bpy.context.view_layer.update()
     for ancla, piezas in accesorios.items():

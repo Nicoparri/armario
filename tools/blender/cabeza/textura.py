@@ -2,29 +2,43 @@
 
 import numpy as np
 from mathutils.kdtree import KDTree
+from piel import MEDIA
 
-from .geometria import dibujar, escalon
-from .imagen import a_lineal, a_srgb, desenfocar, muestrear
-from .malla import es_interior
+from .geometria import ESPEJO, dibujar, escalon
+from .imagen import a_lineal, a_srgb, con_margen, desenfocar, muestrear
 
 LADO = 2048
-ESPEJO = np.array([-1, 1, 1])
 OCLUSION = 4  # las sombras de visibilidad se calculan a un cuarto de resolución
 
 
 class Texeles:
-    """Punto de la cabeza y normal que corresponden a cada píxel de la textura."""
+    """Punto de la cabeza y normal que corresponden a cada píxel de la textura.
 
-    def __init__(self, malla, lado=LADO):
+    Con `parejas` (el vértice opuesto a cada uno) el reflejo de un punto es el que ocupa su mismo
+    sitio en el otro lado de la cara, aunque los dos lados no sean iguales.
+    """
+
+    def __init__(self, malla, lado=LADO, parejas=None):
         self.lado = lado
         xy = np.c_[malla.uv[:, 0], 1 - malla.uv[:, 1]] * lado - 0.5
         cual, pesos, _ = dibujar(xy, np.zeros(len(xy)), malla.esquinas, lado, lado)
         self.dentro = cual >= 0
         self.triangulo = cual[self.dentro]
         vertices, w = malla.triangulos[self.triangulo], pesos[self.dentro][..., None]
-        self.p = (malla.v[vertices] * w).sum(1)
-        n = (malla.n[vertices] * w).sum(1)
-        self.n = n / np.linalg.norm(n, axis=1, keepdims=True)
+
+        def interpolar(vertices):
+            n = (malla.n[vertices] * w).sum(1)
+            return (malla.v[vertices] * w).sum(1), n / np.linalg.norm(n, axis=1, keepdims=True)
+
+        self.p, self.n = interpolar(vertices)
+        if parejas is None:
+            self.p_reflejo, self.n_reflejo = self.p * ESPEJO, self.n * ESPEJO
+        else:
+            self.p_reflejo, self.n_reflejo = interpolar(parejas[vertices])
+        self.uv_cuerpo = None
+        if malla.uv_cuerpo is not None:
+            esquinas = malla.esquinas[self.triangulo]
+            self.uv_cuerpo = (malla.uv_cuerpo.reshape(-1, 2)[esquinas] * w).sum(1)
 
     def imagen(self, valores):
         sale = np.zeros((self.lado, self.lado, *valores.shape[1:]), np.float32)
@@ -45,8 +59,9 @@ class Vista:
     """Lo que una foto aporta a cada texel, tal cual o reflejada para el lado que no se ve."""
 
     def __init__(self, camara, foto, fondo, texeles, reflejada, margen):
-        espejo = ESPEJO if reflejada else 1
-        p, self.n = texeles.p * espejo, texeles.n * espejo
+        p, self.n = texeles.p, texeles.n
+        if reflejada:
+            p, self.n = texeles.p_reflejo, texeles.n_reflejo
         pixel, z = camara.proyectar(p)
         mirada = camara.posicion - p
         mirada /= np.linalg.norm(mirada, axis=1, keepdims=True)
@@ -112,11 +127,11 @@ def es_piel(color, minimo=0.10):
 class Piel:
     """Color de la piel en la textura, junto con el tono medio y el color del pelo."""
 
-    def __init__(self, malla, camaras, fotos, zona_oreja, referencias, corte):
-        self.texeles = t = Texeles(malla)
+    def __init__(self, malla, camaras, fotos, zona_oreja, referencias, corte, del_cuerpo, parejas):
+        self.texeles = t = Texeles(malla, parejas=parejas)
         self.referencias = referencias
         self.oreja = zona_oreja[malla.triangulos[t.triangulo]].mean(1) > 0.5
-        self.interior = np.tile(es_interior(malla), 2)[t.triangulo]
+        self.interior = np.tile(malla.cuenca | malla.boca, 2)[t.triangulo]
         x, y, z = t.p.T
         ojos = referencias["ojo_int_der"][2]
         vistas = []
@@ -130,7 +145,8 @@ class Piel:
         cara = (y < -0.06) & (z < ojos + 0.045) & ~self.oreja & ~self.interior
         quitar_luz(vistas, [v.visible & cara & es_piel(v.color) & (v.coseno > 0.4) for v in vistas])
         self.color, self.hay = mezclar(vistas, self._pesos(vistas, x, y, z, ojos), t)
-        self._rellenar(corte)
+        self._rellenar(corte, del_cuerpo)
+        self._igualar()
 
     def _pesos(self, vistas, x, y, z, ojos):
         """El frente manda en los rasgos; el perfil, en las orejas; lo reflejado, solo donde falta."""
@@ -153,7 +169,7 @@ class Piel:
             pesos.append(np.where(self.oreja, en_oreja, w))
         return pesos
 
-    def _rellenar(self, corte):
+    def _rellenar(self, corte, del_cuerpo):
         t, r = self.texeles, self.referencias
         x, y, z = t.p.T
         ojos, oreja = r["ojo_int_der"][2], r["oreja_arriba_der"]
@@ -165,6 +181,7 @@ class Piel:
             for eje in (0, 1):
                 seguro = seguro & np.roll(seguro, 1, eje) & np.roll(seguro, -1, eje)
         hay = seguro[t.dentro]
+        dudoso = ~hay
 
         color = np.exp(self.color)
         brillo, piel = color.mean(1), es_piel(color, 0.12)
@@ -191,17 +208,47 @@ class Piel:
         interior = np.log(np.where(cuenca, [0.34, 0.25, 0.23], [0.05, 0.012, 0.01]))
         self.color[self.interior] = interior[self.interior]
         nariz = (np.abs(x) < 0.02) & (np.abs(z - r["subnasal"][2]) < 0.02)
-        self.color[~visto & ~cuero & nariz] -= 1.1
+        self.color[dudoso & ~cuero & nariz] -= 1.1
         labios = (np.abs(x) < 0.034) & (np.abs(z - r["boca_centro"][2]) < 0.012)
         labios &= ~visto & (y < r["boca_der"][1] + 0.03)
         hondo = escalon(y[labios] - r["boca_centro"][1], 0.002, 0.010)
         self.color[labios] = np.log([0.42, 0.135, 0.12]) - 2.2 * hondo[:, None]
 
-        # Junto al cuello, el tono uniforme que la app da al maniquí.
+        # Los cantos que se tocan al cerrar la boca, sin la línea oscura que la foto pinta en ellos.
+        boca = z - r["boca_centro"][2]
+        labio = np.median(self.color[visto & (np.abs(x) < 0.012) & (boca < -0.003) & (boca > -0.008)], 0)
+        canto = escalon(np.abs(t.n[:, 2]), 0.6, 0.85) * (np.abs(x) < 0.034) * (np.abs(boca) < 0.007)
+        self.color += (labio - 0.55 - self.color) * canto[:, None]
+
+        # Hacia el cuello, la misma piel que el cuerpo del maniquí con mi tono.
         punto, normal, _ = corte
         altura = (t.p - punto) @ (np.asarray(normal) / np.linalg.norm(normal))
-        liso = ((1 - escalon(altura, 0.0005, 0.009)) * ~cuero)[:, None]
-        self.color = self.color * (1 - liso) + np.log(self.tono) * liso
+        x, y = t.uv_cuerpo.T * [[del_cuerpo.shape[1]], [-del_cuerpo.shape[0]]]
+        cuerpo = a_lineal(muestrear(del_cuerpo, x - 0.5, y + del_cuerpo.shape[0] - 0.5)) / MEDIA
+        cuerpo = np.log(np.maximum(cuerpo * self.tono, 1e-3))
+        # Solo lo pegado al corte tiene que ser idéntico; más arriba se funde con las fotos.
+        menton = r["menton_frente"][1]
+        tras_la_mandibula = escalon(t.p[:, 1], menton + 0.025, menton + 0.055)
+        en_la_nuca = escalon(z, nuca - 0.03, nuca) * escalon(t.p[:, 1], oreja[1] - 0.04, oreja[1])
+        alcance = 0.004 + 0.032 * tras_la_mandibula * (1 - en_la_nuca)
+        # Debajo de la mandíbula las fotos solo dan sombra y ropa.
+        debajo = escalon(-t.n[:, 2], 0.35, 0.7) * (z < r["surco_menton"][2]) * (t.p[:, 1] < oreja[1])
+        mezcla = np.maximum(1 - escalon(altura / alcance, 0.1, 1), debajo)
+        self.color += (cuerpo - self.color) * mezcla[:, None]
+
+    def _igualar(self, simetria=0.4, uniforme=0.15):
+        """Quita la luz desigual que queda: acerca cada lado de la cara al otro y al tono medio."""
+        t = self.texeles
+        piel = es_piel(np.exp(self.color), 0.08) & ~self.interior
+        ancho = t.suavizar(self.color, piel.astype(np.float32), 44)
+        imagen = t.imagen(np.c_[ancho, piel])
+        espejo = imagen[:, ::-1][t.dentro]
+        ambos = piel & (espejo[:, 3] > 0.5)
+        cambio = np.where(ambos[:, None], (espejo[:, :3] - ancho) * simetria, 0)
+        brillo = np.log(self.tono).mean() - (ancho + cambio).mean(1, keepdims=True)
+        cambio += np.clip(brillo, -0.4, 0.4) * uniforme * (t.p[:, 1:2] < -0.02) * piel[:, None]
+        # Se aplica con suavidad para que cejas, barba y pelo no dejen un borde.
+        self.color += t.suavizar(cambio, np.ones(len(cambio), np.float32), 24)
 
     def _copiar(self, destino, fuente, azar, vecinos=6):
         p = self.texeles.p
@@ -220,16 +267,5 @@ class Piel:
         self.color[destino] = colores[cual.ravel()]
 
     def imagen(self):
-        return con_margen(self.texeles, a_srgb(np.exp(self.color)), a_srgb(self.tono))
-
-
-def con_margen(texeles, color, fondo, pasos=10):
-    """Extiende los bordes para que no asome el fondo al reducir la textura."""
-    imagen, lleno = texeles.imagen(color), texeles.dentro.copy()
-    for _ in range(pasos):
-        for salto, eje in ((1, 0), (-1, 0), (1, 1), (-1, 1)):
-            nuevo = np.roll(lleno, salto, eje) & ~lleno
-            imagen[nuevo] = np.roll(imagen, salto, eje)[nuevo]
-            lleno |= nuevo
-    imagen[~lleno] = fondo
-    return imagen
+        color = self.texeles.imagen(a_srgb(np.exp(self.color)))
+        return con_margen(color, self.texeles.dentro, a_srgb(self.tono))

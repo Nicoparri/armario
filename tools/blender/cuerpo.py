@@ -33,8 +33,14 @@ AJUSTES = {
     "cabeza": ["head-scale-horiz", "head-scale-depth", "head-scale-vert"],
 }
 
-# Retoque fijo, igual para cualquier medida: la cabeza de MPFB sale estrecha y alta.
-RETOQUES = {"head-scale-horiz-incr": 0.6, "head-scale-depth-decr": 0.5, "head-scale-vert-decr": 0.4}
+# Retoque fijo, igual para cualquier medida: MPFB hace las orejas despegadas, los ojos cerrados
+# y la mandíbula blanda.
+RETOQUES = {"chin-jaw-drop-decr": 0.3, "chin-width-incr": 0.3, "head-fat-decr": 0.3}
+for _objetivo, _peso in {
+    "ear-flap-decr": 0.8, "ear-scale-decr": 0.25, "eye-height2-incr": 0.4, "eye-scale-incr": 0.3,
+    "cheek-bones-incr": 0.4,
+}.items():
+    RETOQUES |= {f"{lado}-{_objetivo}": _peso for lado in "lr"}
 
 DEDOS = [f"finger{d}-{f}" for d in range(1, 6) for f in range(1, 4)]
 HUESOS_MANO = ["wrist", *(f"metacarpal{i}" for i in range(1, 5)), *DEDOS]
@@ -112,6 +118,9 @@ class Cuerpo:
                 self.grupos.setdefault(grupos[g.group], []).append(v.index)
         self.caras = [tuple(p.vertices) for p in malla.polygons]
         self.aristas = np.array([tuple(a.vertices) for a in malla.edges])
+        uv = np.empty(len(malla.loops) * 2)
+        malla.uv_layers[0].data.foreach_get("uv", uv)
+        self.uv = uv.reshape(-1, 4, 2)  # una fila por esquina de cada cara
 
         datos = Path(LocationService.get_mpfb_data("rigs")) / "standard/weights.default.json"
         pesos = json.loads(datos.read_text())["weights"]
@@ -149,6 +158,29 @@ class Cuerpo:
         v *= escala
         v[:, 2] -= v[self.de_cuerpo, 2].min()
         return v
+
+    def fina(self, v):
+        """Piel del cuerpo subdividida una vez: vértices, cuadros y uv por esquina."""
+        caras = np.array(self.caras)
+        piel = self.de_cuerpo[caras].all(1)
+        malla = bpy.data.meshes.new("fina")
+        malla.from_pydata(v.tolist(), [], caras[piel].tolist())
+        malla.uv_layers.new(name="UVMap").data.foreach_set("uv", self.uv[piel].ravel())
+        objeto = bpy.data.objects.new("fina", malla)
+        bpy.context.scene.collection.objects.link(objeto)
+        objeto.modifiers.new("suave", "SUBSURF").levels = 1
+        lisa = objeto.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
+        p = np.empty(len(lisa.vertices) * 3)
+        esquinas = np.empty(len(lisa.loops), int)
+        uv = np.empty(len(lisa.loops) * 2)
+        lisa.vertices.foreach_get("co", p)
+        lisa.loops.foreach_get("vertex_index", esquinas)
+        lisa.uv_layers[0].data.foreach_get("uv", uv)
+        bpy.data.objects.remove(objeto)
+        bpy.data.meshes.remove(malla)
+        cuadros, uv = esquinas.reshape(-1, 4), uv.reshape(-1, 4, 2)
+        usados, cuadros = np.unique(cuadros, return_inverse=True)
+        return p.reshape(-1, 3)[usados], cuadros.reshape(-1, 4), uv
 
     # --- medidas ---------------------------------------------------------------------------
 
@@ -210,7 +242,7 @@ class Cuerpo:
 
     # --- pose ------------------------------------------------------------------------------
 
-    def posar(self, v, apertura_brazos=35, separacion_pies=0.20):
+    def posar(self, v, apertura_brazos=35, separacion_pies=0.25):
         """Pose A: brazos rectos a `apertura_brazos` grados de la vertical y piernas casi rectas."""
         nuevo = v.copy()
         for lado, s in (("l", 1), ("r", -1)):

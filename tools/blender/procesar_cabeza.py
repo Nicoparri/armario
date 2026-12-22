@@ -1,7 +1,7 @@
 """Genera privado/salida/mi-cabeza.glb a partir de las tres fotos de privado/cabeza/.
 
 Uso: blender --background --factory-startup --python tools/blender/procesar_cabeza.py
-Necesita MPFB, `privado/medidas.json`, `privado/cabeza/puntos.json` y `public/models/maniqui.glb`.
+Necesita MPFB, `privado/medidas.json`, `privado/cabeza/puntos.json` y haber ejecutado `maniqui.py`.
 Las texturas y las imágenes de revisión se quedan en `privado/salida/`.
 """
 
@@ -18,18 +18,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import maniqui  # noqa: E402
 import revision  # noqa: E402
 from cabeza import ojos  # noqa: E402
-from cabeza.ajuste import FOTOS, Ajuste, cargar_objetivos  # noqa: E402
+from cabeza.ajuste import FOTOS, PUNTOS, Ajuste, cargar_objetivos  # noqa: E402
 from cabeza.escena import material, objeto, pieza, tapon  # noqa: E402
-from cabeza.geometria import normales, triangular  # noqa: E402
+from cabeza.geometria import ESPEJO, normales, triangular  # noqa: E402
 from cabeza.imagen import a_srgb, guardar, leer  # noqa: E402
-from cabeza.malla import recortar  # noqa: E402
+from cabeza.malla import malla_de_la_cabeza  # noqa: E402
 from cabeza.pelo import SOLAPE, Peinado  # noqa: E402
 from cabeza.textura import Piel  # noqa: E402
-from cuerpo import activar_mpfb, unidad  # noqa: E402
+from cuerpo import activar_mpfb  # noqa: E402
 
 FUENTE = maniqui.RAIZ / "privado/cabeza"
 SALIDA = maniqui.RAIZ / "privado/salida/mi-cabeza.glb"
 TEXTURAS = SALIDA.parent / "texturas"
+PARECIDO = 0.75  # 1 deja la cara tal como sale de las fotos; 0, la ideal del maniquí
 
 
 def zona_de_oreja(cuerpo, v, malla, corte_z):
@@ -41,23 +42,6 @@ def zona_de_oreja(cuerpo, v, malla, corte_z):
     arbol.balance()
     oreja = cuerpo.mascara("ears")
     return np.array([oreja[arbol.find(p)[1]] for p in malla.v])
-
-
-def normales_del_cuello(cuerpo, partida, malla, corte, alto=0.012):
-    """Cerca del corte copia las normales del maniquí, para que la unión no se vea."""
-    punto, normal = np.asarray(corte[0]), unidad(corte[1])
-    caras = np.array(cuerpo.caras)
-    del_cuerpo = normales(partida, triangular(caras[cuerpo.de_cuerpo[caras].all(1)]))
-    franja = np.abs((partida - punto) @ normal) < 0.03
-    vecinos = np.flatnonzero(cuerpo.de_cuerpo & franja & (np.abs(partida[:, 0]) < 0.12))
-    altura, n = (malla.v - punto) @ normal, malla.n.copy()
-    for i in np.flatnonzero(altura < alto):
-        d = ((partida[vecinos] - malla.v[i]) ** 2).sum(1)
-        cerca = np.argsort(d)[:4]
-        copiada = unidad((del_cuerpo[vecinos[cerca]] / (d[cerca, None] + 1e-7)).sum(0))
-        t = np.clip(1 - altura[i] / alto, 0, 1)
-        n[i] = unidad(n[i] * (1 - t) + copiada * t)
-    return n
 
 
 def anclas(cuerpo, partida, v, puntos):
@@ -81,52 +65,77 @@ def anclas(cuerpo, partida, v, puntos):
     return {k: (mias[k], float(escala[k])) for k in mias}
 
 
+def forma_de_las_fotos(cuerpo, partida, corte, marcas, fotos):
+    """Cabeza ajustada a las fotos, junto con el ajuste que la produjo."""
+    tamanos = {f: foto.shape[1::-1] for f, foto in fotos.items()}
+    controles = cargar_objetivos(cuerpo, partida)
+    ajuste = Ajuste(cuerpo, partida, marcas, tamanos, controles, corte)
+    v = ajuste.ejecutar()
+    print("Error medio de los puntos, en píxeles:", ajuste.errores(v))
+    return v, ajuste
+
+
+def iris_en(camara, iris, antes, despues):
+    """Lleva el iris de las fotos a la cara final, a la misma altura en los dos ojos."""
+    esquinas = ("ojo_int", "ojo_ext", "parpado_sup", "parpado_inf")
+    ajustados = []
+    for lado, punto in zip(ojos.LADOS, ojos.segun_la_foto(camara, iris, antes)):
+        medio = [np.mean([r[f"{e}_{lado}"] for e in esquinas], axis=0) for r in (antes, despues)]
+        ajustados.append(punto - medio[0] + medio[1])
+    der, izq = ajustados
+    der = (der + izq * ESPEJO) / 2
+    return [der, der * ESPEJO]
+
+
 def main():
     medidas = json.loads((maniqui.RAIZ / "privado/medidas.json").read_text(encoding="utf-8"))
     marcas = json.loads((FUENTE / "puntos.json").read_text(encoding="utf-8"))
     TEXTURAS.mkdir(parents=True, exist_ok=True)
 
-    # 1. Forma: el mismo cuerpo que el maniquí, con la cabeza ajustada a las fotos.
+    # 1. Forma: la del cuerpo del maniquí con la cabeza ajustada a las fotos. Con ella se
+    # proyectan los colores; la que se exporta es algo más regular.
     activar_mpfb()
     cuerpo, partida = maniqui.mejor_cuerpo({k: cm / 100 for k, cm in medidas.items()})
-    corte = maniqui.planos(cuerpo, partida)[0]["cabeza"]
-    controles, uv = cargar_objetivos(cuerpo, partida)
+    cortes = maniqui.planos(cuerpo, partida)
+    corte = cortes[0]["cabeza"]
     fotos = {f: leer(FUENTE / marcas[f]["foto"]) for f in FOTOS}
-    tamanos = {f: foto.shape[1::-1] for f, foto in fotos.items()}
-    ajuste = Ajuste(cuerpo, partida, marcas, tamanos, controles, corte)
-    v = ajuste.ejecutar()
-    print("Error medio de los puntos, en píxeles:", ajuste.errores(v))
-
+    fiel, ajuste = forma_de_las_fotos(cuerpo, partida, corte, marcas, fotos)
+    v = ajuste.armonizar(fiel, PARECIDO)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    malla = recortar(cuerpo, partida, v, uv, corte)
+    malla_fiel, malla = (
+        malla_de_la_cabeza(maniqui.construir(cuerpo, forma, *cortes)).con_mapa_propio()
+        for forma in (fiel, v)
+    )
     camaras = {f: ajuste.camara(f) for f in FOTOS}
-    referencias = {nombre: v[i] for nombre, i in ajuste.puntos.items()}
+    ref_fiel, referencias = ({k: forma[i] for k, i in PUNTOS.items()} for forma in (fiel, v))
 
     # 2. Color.
-    orejas = zona_de_oreja(cuerpo, v, malla, corte[0][2] - 0.05)
-    piel = Piel(malla, camaras, fotos, orejas, referencias, corte)
+    orejas = zona_de_oreja(cuerpo, fiel, malla_fiel, corte[0][2] - 0.05)
+    del_cuerpo = leer(maniqui.TEXTURAS / "piel.jpg")
+    piel = Piel(malla_fiel, camaras, fotos, orejas, ref_fiel, corte, del_cuerpo, malla.parejas())
     guardar(piel.imagen(), TEXTURAS / "piel.jpg")
     iris = marcas["frente"]["iris"]
     guardar(ojos.textura(fotos["frente"], iris), TEXTURAS / "ojos.jpg")
 
     # 3. Pelo, separado en lo que taparía una gorra y lo que no.
-    peinado = Peinado(malla, marcas, camaras["perfil"], referencias, v[cuerpo.grupos["ears"]])
-    volumen, origen = peinado.volumen()
-    color = peinado.textura_del_volumen(volumen, camaras, fotos)
+    peinado = Peinado(malla_fiel, marcas, camaras["perfil"], ref_fiel, fiel[cuerpo.grupos["ears"]])
+    color = peinado.textura_del_volumen(peinado.volumen()[0], camaras, fotos)
     lado = color.shape[0] // 2
     guardar(color.reshape(lado, 2, lado, 2, 3).mean((1, 3)), TEXTURAS / "pelo-base.jpg")
+    peinado = Peinado(malla, marcas, camaras["perfil"], referencias, v[cuerpo.grupos["ears"]])
+    volumen, origen = peinado.volumen()
     color, opaco = peinado.atlas()
     guardar(color, TEXTURAS / "pelo.png", opaco)
     tiras, uv_tiras, n_tiras, cuadros_tiras, raices = peinado.mechones()
 
     # 4. Nodos del contrato.
     m_piel = material("piel_cabeza", TEXTURAS / "piel.jpg", rugosidad=0.62)
-    m_ojos = material("ojos", TEXTURAS / "ojos.jpg", rugosidad=0.2, brillo=0.3)
+    m_ojos = material("ojos", TEXTURAS / "ojos.jpg", rugosidad=0.08, brillo=0.3)
     m_pestanas = material("pestanas", color=(0.012, 0.009, 0.008), rugosidad=0.8, doble=True)
-    m_boca = material("boca", color=(0.13, 0.042, 0.038), rugosidad=0.9, brillo=0, doble=True)
+    m_boca = material("boca", color=(0.20, 0.065, 0.06), rugosidad=0.9, brillo=0, doble=True)
     m_base = material("pelo_base", TEXTURAS / "pelo-base.jpg", rugosidad=0.8, brillo=0.2)
     m_pelo = material(
-        "pelo", TEXTURAS / "pelo.png", rugosidad=0.78, brillo=0.25, recorte=True, doble=True
+        "pelo", TEXTURAS / "pelo.png", rugosidad=0.78, brillo=0.25, alfa="recorte", doble=True
     )
 
     def pelo(base, cuales_base, cuales_tiras):
@@ -137,11 +146,11 @@ def main():
             pieza(m_pelo, tiras, cuadros, n_tiras, uv_tiras[cuadros.ravel()]),
         ]
 
-    centros = ojos.colocar(camaras["frente"], malla, iris, referencias)
+    centros = ojos.colocar(malla, iris_en(camaras["frente"], iris, ref_fiel, referencias))
+    n_cuello = malla.n
     malla = ojos.despejar(malla, centros)
     globos, cuadros_globos, uv_globos = ojos.globos(malla, centros)
     pelitos, cuadros_pelitos = ojos.pestanas(malla, centros)
-    n_cuello = normales_del_cuello(cuerpo, partida, malla, corte)
     altura_base, tapadas = peinado.sobre_la_gorra(origen), peinado.sobre_la_gorra(raices) > -SOLAPE
     cabeza = objeto("cabeza", [
         pieza(m_piel, malla.v, malla.cuadros, n_cuello, malla.uv),
@@ -155,7 +164,7 @@ def main():
     ])
     objeto("pelo_superior", pelo(volumen, altura_base > -SOLAPE - 0.012, tapadas))
     cabeza["tono_piel"] = "#" + bytes((a_srgb(piel.tono) * 255).round().astype(np.uint8)).hex()
-    for nombre, (posicion, escala) in anclas(cuerpo, partida, v, ajuste.puntos).items():
+    for nombre, (posicion, escala) in anclas(cuerpo, partida, v, PUNTOS).items():
         maniqui.ancla(nombre, Matrix.Translation(posicion) @ Matrix.Scale(escala, 4))
 
     bpy.ops.export_scene.gltf(

@@ -4,7 +4,7 @@ Estado: **aprobado** · 21 de diciembre de 2026
 
 ## 1. Objetivo
 
-Vestir un maniquí 3D con mis proporciones y mi cara con las prendas reales de mi armario, y guardar outfits. Se usa en el iPhone (instalada desde Safari) y en el ordenador. Uso personal y portfolio, un solo usuario. **El catálogo es fijo en cada versión.**
+Vestir un maniquí 3D con mi estatura, unas proporciones cercanas a las mías y mi cara con las prendas reales de mi armario, y guardar outfits. Se usa en el iPhone (instalada desde Safari) y en el ordenador. Uso personal y portfolio, un solo usuario. **El catálogo es fijo en cada versión.**
 
 ## 2. Decisiones
 
@@ -14,7 +14,8 @@ Vestir un maniquí 3D con mis proporciones y mi cara con las prendas reales de m
 | Modelos 3D | Los crea Claude Code (modelo Opus) con scripts de Blender, a partir de fotos y medidas |
 | Cara | Modelo 3D hecho en el portátil a partir de tres fotos. El archivo no se publica: se queda en mis dispositivos y se importa en la app |
 | Fotos e imágenes personales | Claude Code puede verlas para modelar y revisar, lo que las envía a Anthropic. No van a ningún otro servicio |
-| Web pública | Maniquí con mis proporciones, sin mi cara ni mi tono de piel. Acepto que del modelo se pueden deducir mis medidas |
+| Aspecto | Lo más humano, realista y canónico posible, aunque se aleje un poco de mis fotos y medidas |
+| Web pública | Maniquí con una cara y una piel genéricas, sin las mías. Acepto que del modelo se pueden deducir medidas mías |
 | Catálogo | De 10 a 30 artículos, incluidos en la app |
 | Añadir artículos | Solo publicando una versión nueva |
 | Datos | Outfits y cabeza en cada dispositivo, con copia de seguridad a archivo. Sin cuentas ni servidor |

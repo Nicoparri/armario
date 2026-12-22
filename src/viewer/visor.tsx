@@ -1,19 +1,21 @@
 import { Canvas, useThree } from '@react-three/fiber';
 import { Component, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View, type ColorValue } from 'react-native';
-import { Box3, type PerspectiveCamera } from 'three';
+import { Box3, NeutralToneMapping, type PerspectiveCamera } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 import { encuadrar } from './encuadre';
+import { Estudio } from './estudio';
 import { useModelo } from './modelo';
 
 type Props = {
   /** Dirección del GLB: de `rutaPublica` o de un archivo importado. */
   modelo: string;
   colorTexto: ColorValue;
+  colorFondo: ColorValue;
 };
 
-export function Visor({ modelo, colorTexto }: Props) {
+export function Visor({ modelo, colorTexto, colorFondo }: Props) {
   const [montaje, setMontaje] = useState(0);
   const aviso = (texto: string) => (
     <View style={styles.aviso}>
@@ -26,9 +28,16 @@ export function Visor({ modelo, colorTexto }: Props) {
       <CapturaErrores key={modelo} alternativa={aviso('No se ha podido mostrar el modelo.')}>
         <Suspense fallback={aviso('Cargando modelo…')}>
           <Precarga modelo={modelo} />
-          <Canvas key={montaje} dpr={[1, 2]} frameloop="demand" camera={{ fov: 35 }}>
-            <hemisphereLight args={['#ffffff', '#8d8d8d', 2]} />
-            <directionalLight position={[2, 4, 3]} intensity={2} />
+          <Canvas
+            key={montaje}
+            dpr={[1, 2]}
+            frameloop="demand"
+            camera={{ fov: 25 }}
+            // Opaco: si no, la página se vería a través del borde suavizado del pelo.
+            gl={{ alpha: false, toneMapping: NeutralToneMapping }}
+          >
+            <color attach="background" args={[String(colorFondo)]} />
+            <Estudio />
             <Modelo modelo={modelo} />
             <VigilarContexto alPerderlo={() => setMontaje((n) => n + 1)} />
           </Canvas>

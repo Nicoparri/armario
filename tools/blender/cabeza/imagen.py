@@ -4,14 +4,26 @@ import bpy
 import numpy as np
 
 
-def leer(ruta):
+def leer(ruta, canales=3):
     imagen = bpy.data.images.load(str(ruta))
     imagen.colorspace_settings.name = "Non-Color"
     ancho, alto = imagen.size
     datos = np.empty(ancho * alto * 4, np.float32)
     imagen.pixels.foreach_get(datos)
     bpy.data.images.remove(imagen)
-    return datos.reshape(alto, ancho, 4)[::-1, :, :3].copy()
+    return datos.reshape(alto, ancho, 4)[::-1, :, :canales].copy()
+
+
+def _sin_exif(ruta):
+    """Quita el bloque EXIF que Blender añade a todos los PNG."""
+    datos = ruta.read_bytes()
+    limpio, i = datos[:8], 8
+    while i < len(datos):
+        fin = i + 12 + int.from_bytes(datos[i : i + 4], "big")
+        if datos[i + 4 : i + 8] != b"eXIf":
+            limpio += datos[i:fin]
+        i = fin
+    ruta.write_bytes(limpio)
 
 
 def guardar(color, ruta, alfa=None):
@@ -29,6 +41,8 @@ def guardar(color, ruta, alfa=None):
     imagen.file_format = "JPEG" if ruta.suffix == ".jpg" else "PNG"
     imagen.save(quality=90)
     bpy.data.images.remove(imagen)
+    if ruta.suffix == ".png":
+        _sin_exif(ruta)
 
 
 def muestrear(imagen, x, y):
@@ -62,3 +76,15 @@ def desenfocar(a, radio):
             fin = suma.take(range(2 * k + 1, 2 * k + 1 + n), eje)
             a = ((fin - suma.take(range(n), eje)) / (2 * k + 1)).astype(np.float32)
     return a
+
+
+def con_margen(imagen, dentro, fondo, pasos=10):
+    """Extiende los bordes para que no asome el fondo al reducir la textura."""
+    imagen, lleno = imagen.copy(), dentro.copy()
+    for _ in range(pasos):
+        for salto, eje in ((1, 0), (-1, 0), (1, 1), (-1, 1)):
+            nuevo = np.roll(lleno, salto, eje) & ~lleno
+            imagen[nuevo] = np.roll(imagen, salto, eje)[nuevo]
+            lleno |= nuevo
+    imagen[~lleno] = fondo
+    return imagen
