@@ -2,7 +2,7 @@
   "expo": {
     "name": "armario",
     "slug": "armario",
-    "version": "0.1.0",
+    "version": "1.0.0",
     "scheme": "armario",
     "platforms": ["web"],
     "orientation": "portrait",
@@ -14,6 +14,7 @@
       "name": "Armario"
     },
     "plugins": [["expo-router", { "asyncRoutes": { "web": false } }]],
+    "extra": { "router": { "sitemap": false } },
     "experiments": {
       "baseUrl": "/armario",
       "typedRoutes": true,

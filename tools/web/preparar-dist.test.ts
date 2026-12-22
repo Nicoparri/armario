@@ -58,10 +58,15 @@ describe('preparar-dist', () => {
     expect(stderr).toContain('enorme.glb');
   });
 
-  it('falla si hay algo personal', () => {
-    escribir('models/mi-cabeza.glb', 'x');
+  it.each([
+    ['la cabeza', 'models/mi-cabeza.glb', 'x'],
+    ['la cabeza con otro nombre', 'models/otra.glb', '{"extras":{"tono_piel":[1,1,1]}}'],
+    ['las medidas', 'medidas.json', '{}'],
+    ['una copia de seguridad', 'mis outfits.json', '{"formato":"armario-copia","version":1}'],
+  ])('falla si está %s', (_caso, ruta, contenido) => {
+    escribir(ruta, contenido);
     const { status, stderr } = preparar();
     expect(status).not.toBe(0);
-    expect(stderr).toContain('mi-cabeza.glb');
+    expect(stderr).toContain(ruta.split('/').at(-1));
   });
 });

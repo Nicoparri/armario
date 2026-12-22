@@ -6,8 +6,15 @@ import { generateSW } from 'workbox-build';
 
 const dist = process.argv[2] ?? 'dist';
 
-const personales = readdirSync(dist, { recursive: true }).filter((ruta) =>
-  /mi-cabeza|medidas\.json|(^|[\\/])privado([\\/]|$)/i.test(ruta),
+// La cabeza y la copia de seguridad, que la lleva dentro, pueden tener cualquier nombre.
+const MARCAS = [
+  [/\.glb$/i, 'tono_piel'],
+  [/\.(json|txt)$/i, 'armario-copia'],
+];
+const personales = readdirSync(dist, { recursive: true }).filter(
+  (ruta) =>
+    /mi-cabeza|medidas\.json|(^|[\\/])privado([\\/]|$)/i.test(ruta) ||
+    MARCAS.some(([tipo, marca]) => tipo.test(ruta) && readFileSync(join(dist, ruta)).includes(marca)),
 );
 if (personales.length) throw new Error(`Hay archivos personales en ${dist}: ${personales.join(', ')}`);
 
@@ -36,7 +43,7 @@ const { count, size, warnings } = await generateSW({
   globDirectory: dist,
   globPatterns: ['**/*'],
   // Sin este ajuste Workbox omite `node_modules`, donde Expo deja iconos y fuentes.
-  globIgnores: ['404.html', 'metadata.json', 'sw.js'],
+  globIgnores: ['404.html', 'metadata.json', 'licencias.txt', 'sw.js'],
   maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
   dontCacheBustURLsMatching: /_expo\/static\//,
   swDest: join(dist, 'sw.js'),

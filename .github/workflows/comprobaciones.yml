@@ -19,7 +19,10 @@ jobs:
       - uses: actions/checkout@v7
       - name: Nada personal en git
         run: |
-          encontrados="$(git ls-files -- privado '*mi-cabeza*.glb')"
+          # La cabeza y la copia de seguridad, que la lleva dentro, pueden tener cualquier nombre.
+          encontrados="$(git ls-files -- privado '*mi-cabeza*.glb' '*medidas.json'
+            git grep -l armario-copia -- '*.json' '*.txt' || true
+            git grep -la tono_piel -- '*.glb' || true)"
           if [ -n "$encontrados" ]; then
             echo "::error::Hay archivos personales en git"
             exit 1

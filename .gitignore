@@ -1,6 +1,8 @@
 # Personal: nunca se publica
 privado/
 *mi-cabeza*.glb
+# Copia de seguridad: lleva la cabeza importada
+armario-*.json
 
 # Dependencias y salidas
 node_modules/

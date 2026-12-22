@@ -15,17 +15,10 @@ jobs:
   comprobar:
     uses: ./.github/workflows/comprobaciones.yml
 
-  publicar:
+  compilar:
     needs: comprobar
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.despliegue.outputs.page_url }}
     env:
       CI: 1
       EXPO_NO_TELEMETRY: 1
@@ -42,5 +35,17 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
+
+  # Aparte: instalar y compilar ejecuta código de terceros y no necesita permiso para publicar.
+  publicar:
+    needs: compilar
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.despliegue.outputs.page_url }}
+    steps:
       - id: despliegue
         uses: actions/deploy-pages@v5
