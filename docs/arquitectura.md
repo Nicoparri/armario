@@ -60,15 +60,16 @@ flowchart LR
 
 ## 3. Mi cabeza, a partir de tres fotos
 
-**Captura:** tres fotos de la cara a la misma distancia, con luz difusa y gesto neutro: frente, tres cuartos y perfil. Se guardan en `privado/cabeza/`, junto a `puntos.json`, que lleva los puntos marcados a mano sobre ellas (ojos, nariz, boca, orejas, contorno, línea del pelo) y la forma del peinado. El escaneo 3D se descartó: con fotos no hace falta otra persona ni otra app.
+**Captura:** tres fotos de la cara a la misma distancia, con luz difusa y gesto neutro: frente, tres cuartos y perfil. Se guardan en `privado/cabeza/`, junto a `puntos.json`, que lleva los puntos marcados a mano sobre ellas (ojos, contorno de los párpados, nariz, boca, orejas, contorno, línea del pelo) y la forma del peinado. El escaneo 3D se descartó: con fotos no hace falta otra persona ni otra app.
 
 **Proceso (`tools/blender/procesar_cabeza.py` y el paquete `tools/blender/cabeza/`):**
 1. Ajustar a la vez la posición de las tres cámaras y los controles faciales de MPFB para que la cabeza del maniquí pase por los puntos. El borde del cuello no se mueve, así que encaja con el maniquí.
 2. Proyectar las fotos sobre esa malla, igualar su luz y mezclarlas en una textura de 2048 px. Hacia el cuello se funden con la piel del maniquí.
-3. Hacer la cara simétrica y acercarla un 25 % a la ideal del maniquí, salvo los ojos (`PARECIDO` en el script). Es la forma que se exporta.
-4. Generar los ojos, las pestañas y el pelo: un volumen con el pelo de las fotos y mechones con transparencia. El que taparía una gorra va en `pelo_superior`.
-5. Guardar el tono de piel dentro del GLB; la app lo aplica al maniquí al importar. El maniquí público no cambia.
-6. Guardar en `privado/salida/mi-cabeza.glb` (≤ 10 MB y menos de 150 000 triángulos) y dejar en `privado/salida/revision/` las imágenes junto a las fotos y con gorra y gafas de prueba.
+3. Hacer la cara simétrica y acercarla un 25 % a la ideal del maniquí, salvo los ojos (`PARECIDO` en el script), y aplicarle los cambios a gusto: mentón algo más marcado y labios más llenos (`RETOQUES`). Es la forma que se exporta.
+4. Dar a los párpados la abertura de las fotos y ceñirlos al globo del ojo, que se coloca según la profundidad del entrecejo (`parpados.py`). El maniquí público usa lo mismo sin cambiar la forma de sus ojos.
+5. Generar los ojos, las pestañas y el pelo: un volumen con el pelo de las fotos y mechones con transparencia. El que taparía una gorra va en `pelo_superior`.
+6. Guardar el tono de piel dentro del GLB; la app lo aplica al maniquí al importar. El maniquí público no cambia.
+7. Guardar en `privado/salida/mi-cabeza.glb` (≤ 10 MB y menos de 150 000 triángulos) y dejar en `privado/salida/revision/` las imágenes junto a las fotos y con gorra y gafas de prueba.
 
 **Límites:** las fotos no enseñan la nuca ni el lateral izquierdo. La nuca es una estimación y el lateral izquierdo es el derecho reflejado.
 

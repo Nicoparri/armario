@@ -18,7 +18,7 @@ from mathutils import Matrix, Vector
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import piel  # noqa: E402
 import revision  # noqa: E402
-from cabeza import ojos  # noqa: E402
+from cabeza import ojos, parpados  # noqa: E402
 from cabeza.ajuste import PUNTOS  # noqa: E402
 from cabeza.cejas import cejas  # noqa: E402
 from cabeza.escena import material, objeto, pieza, tapon  # noqa: E402
@@ -278,17 +278,20 @@ def rasgos(cuerpo, v, malla, texturas):
     """Ojos, pestañas, cejas y fondo de la boca de la cara genérica."""
     foto = ojos.generico()
     y, x = np.mgrid[-1 : 1 : 512j, -1 : 1 : 512j]
-    foto *= np.where(np.hypot(x, y)[..., None] < 0.505, [0.95, 0.72, 0.62], 1)  # iris castaño
+    foto *= np.where(np.hypot(x, y)[..., None] < ojos.PARTE, [0.95, 0.72, 0.62], 1)  # iris castaño
     opacidad = leer(recurso("ceja.png"), 4)[..., 3]
     guardar(np.tile([0.15, 0.10, 0.075], (*opacidad.shape, 1)), texturas / "cejas.png", opacidad)
     m_cejas = material("cejas", texturas / "cejas.png", rugosidad=0.8, brillo=0.2, alfa="mezcla", doble=True)
     m_boca = material("boca", color=(0.20, 0.065, 0.06), rugosidad=0.9, brillo=0, doble=True)
 
-    iris = []
-    for lado, l in zip(ojos.LADOS, "rl"):
-        delante = (v[PUNTOS[f"parpado_sup_{lado}"], 1] + v[PUNTOS[f"parpado_inf_{lado}"], 1]) / 2
-        iris.append(cuerpo.articulacion(v, f"{l}-eye") * [1, 0, 1] + [0, delante, 0])
-    centros = ojos.colocar(malla, iris)
+    # A lo ancho, el iris va en medio de lo que se ve: el pliegue de la nariz tapa algo de la abertura.
+    dentro, fuera = ([v[PUNTOS[f"ojo_{e}_{lado}"]] for lado in ojos.LADOS] for e in ("int", "ext"))
+    iris = [
+        [0.45 * a[0] + 0.55 * b[0], 0, cuerpo.articulacion(v, f"{l}-eye")[2]]
+        for a, b, l in zip(dentro, fuera, "rl")
+    ]
+    centros = parpados.centrar(iris, v[PUNTOS["entrecejo"]])
+    malla = parpados.cenir(malla, centros, dentro)
     malla = ojos.despejar(malla, centros)
     globos = ojos.pieza_de_los_globos(malla, centros, ojos.sombrear([foto, foto], malla, centros), texturas)
     pestanas = ojos.pestanas(malla, centros, texturas)

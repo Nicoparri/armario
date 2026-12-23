@@ -365,6 +365,14 @@ class Ajuste:
         parecido = 1 - (1 - parecido) * escalon(lejos, 0.018, 0.045)
         return self.partida + parecido[:, None] * cambio
 
+    def retocar(self, v, retoques):
+        """Aplica controles faciales con el valor indicado, iguales en los dos lados."""
+        v, nombres = v.copy(), [n for n, _, _ in self.controles]
+        for nombre, valor in retoques.items():
+            hacia = self.mas if valor > 0 else self.menos
+            v[self.activos] += valor * hacia[nombres.index(nombre)]
+        return v
+
     def errores(self, v):
         """Error medio de los puntos en cada foto, en píxeles."""
         sale = {}

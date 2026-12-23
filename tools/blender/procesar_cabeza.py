@@ -17,7 +17,7 @@ from mathutils.kdtree import KDTree
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import maniqui  # noqa: E402
 import revision  # noqa: E402
-from cabeza import ojos  # noqa: E402
+from cabeza import ojos, parpados  # noqa: E402
 from cabeza.ajuste import FOTOS, PUNTOS, Ajuste, cargar_objetivos  # noqa: E402
 from cabeza.escena import material, objeto, pieza, tapon  # noqa: E402
 from cabeza.geometria import ESPEJO  # noqa: E402
@@ -31,6 +31,15 @@ FUENTE = maniqui.RAIZ / "privado/cabeza"
 SALIDA = maniqui.RAIZ / "privado/salida/mi-cabeza.glb"
 TEXTURAS = SALIDA.parent / "texturas"
 PARECIDO = 0.75  # 1 deja la cara tal como sale de las fotos; 0, la ideal del maniquí
+# Cambios a gusto sobre la cara de las fotos: el mentón algo más marcado y los labios más llenos.
+RETOQUES = {
+    "chin-prominent-incr": 0.31,
+    "chin-prognathism-incr": 0.12,
+    "mouth-upperlip-volume-incr": 0.55,
+    "mouth-upperlip-height-incr": 0.4,
+    "mouth-lowerlip-volume-incr": 0.45,
+    "mouth-lowerlip-height-incr": 0.2,
+}
 
 
 def zona_de_oreja(cuerpo, v, malla, corte_z):
@@ -87,6 +96,10 @@ def iris_en(camara, iris, antes, despues):
     return [der, der * ESPEJO]
 
 
+def lagrimales(referencias):
+    return [referencias[f"ojo_int_{lado}"] for lado in ojos.LADOS]
+
+
 def main():
     medidas = json.loads((maniqui.RAIZ / "privado/medidas.json").read_text(encoding="utf-8"))
     marcas = json.loads((FUENTE / "puntos.json").read_text(encoding="utf-8"))
@@ -100,7 +113,7 @@ def main():
     corte = cortes[0]["cabeza"]
     fotos = {f: leer(FUENTE / marcas[f]["foto"]) for f in FOTOS}
     fiel, ajuste = forma_de_las_fotos(cuerpo, partida, corte, marcas, fotos)
-    v = ajuste.armonizar(fiel, PARECIDO)
+    v = ajuste.retocar(ajuste.armonizar(fiel, PARECIDO), RETOQUES)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     malla_fiel, malla = (
         cerrar_la_boca(
@@ -111,6 +124,14 @@ def main():
     )
     camaras = {f: ajuste.camara(f) for f in FOTOS}
     ref_fiel, referencias = ({k: forma[i] for k, i in PUNTOS.items()} for forma in (fiel, v))
+    iris = marcas["frente"]["iris"]
+    en_la_foto = ojos.segun_la_foto(camaras["frente"], iris, ref_fiel)
+    en_la_cara = iris_en(camaras["frente"], iris, ref_fiel, referencias)
+    centros_fiel = parpados.centrar(en_la_foto, ref_fiel["entrecejo"])
+    centros = parpados.centrar(en_la_cara, referencias["entrecejo"])
+    aberturas = parpados.aberturas_de_la_foto(camaras["frente"], marcas["frente"]["parpados"], iris, centros_fiel)
+    malla_fiel = parpados.cenir(malla_fiel, centros_fiel, lagrimales(ref_fiel), aberturas)
+    malla = parpados.cenir(malla, centros, lagrimales(referencias), parpados.igualar(aberturas))
 
     # 2. Color.
     orejas = zona_de_oreja(cuerpo, fiel, malla_fiel, corte[0][2] - 0.05)
@@ -150,8 +171,6 @@ def main():
             pieza(m_pelo, tiras, cuadros, n_tiras, uv_tiras[cuadros.ravel()]),
         ]
 
-    iris = marcas["frente"]["iris"]
-    centros = ojos.colocar(malla, iris_en(camaras["frente"], iris, ref_fiel, referencias))
     n_cuello = malla.n
     malla = ojos.despejar(malla, centros)
     discos = ojos.sombrear(ojos.textura(fotos["frente"], iris), malla, centros)
