@@ -1,13 +1,16 @@
+/* Con nombre, es una etiqueta cortada a escuadra. */
 .boton {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--e2);
   min-height: var(--toque);
-  padding: var(--e2) 1.25rem;
-  border-radius: var(--radio-boton);
-  font-weight: 550;
-  line-height: 1.2;
+  padding: var(--e2) 1.125rem;
+  border-radius: var(--radio-etiqueta);
+  font-weight: 640;
+  font-stretch: 104%;
+  line-height: 1.15;
   text-align: center;
   text-wrap: balance;
   transition:
@@ -16,13 +19,16 @@
     opacity var(--rapido) var(--curva);
 }
 
-.boton:active,
+.boton:active {
+  transform: scale(0.97);
+}
+
 .redondo:active {
-  transform: scale(0.96);
+  transform: scale(0.92);
 }
 
 .boton:is(:disabled, [aria-disabled='true']) {
-  opacity: 0.4;
+  opacity: 0.45;
   pointer-events: none;
 }
 
@@ -31,8 +37,22 @@
 }
 
 .principal {
-  background: var(--tinta);
-  color: var(--superficie);
+  background: var(--acento);
+  color: var(--sobre-acento);
+}
+
+/* El pespunte de la acción principal. */
+.principal::after {
+  content: '';
+  position: absolute;
+  inset: 0.1875rem;
+  border: 1px dashed color-mix(in srgb, currentColor 48%, transparent);
+  border-radius: calc(var(--radio-etiqueta) - 1px);
+  pointer-events: none;
+}
+
+.principal:focus-visible {
+  outline-offset: 3px;
 }
 
 .peligro {
@@ -40,6 +60,7 @@
   color: var(--peligro);
 }
 
+/* Solo con un dibujo, es redondo. */
 .redondo {
   display: inline-grid;
   place-items: center;
@@ -52,14 +73,25 @@
     background-color var(--rapido) var(--curva);
 }
 
+.flota {
+  background-color: color-mix(in srgb, var(--superficie) 62%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tinta) 12%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
 @media (hover: hover) {
   .normal:hover,
   .peligro:hover,
   .redondo:hover {
-    background: var(--linea);
+    background-color: var(--linea);
   }
 
   .principal:hover {
-    opacity: 0.86;
+    background: color-mix(in srgb, var(--acento) 86%, white);
+  }
+
+  .flota:hover {
+    background-color: var(--superficie);
   }
 }

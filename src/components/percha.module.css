@@ -1,0 +1,80 @@
+.percha {
+  position: relative;
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  width: var(--ancho-percha);
+}
+
+/* Todo lo que se balancea, desde la barra. */
+.colgado {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding-top: 14%;
+  transform-origin: 50% 0.3125rem;
+}
+
+.colgado img {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  filter: drop-shadow(0 0.1875rem 0.25rem rgb(0 0 0 / 0.28));
+  transition: opacity var(--medio) var(--curva);
+}
+
+/* La lleva puesta: en la percha solo queda su sombra. */
+.percha[aria-pressed='true'] .colgado {
+  --metal: var(--acento);
+}
+
+.percha[aria-pressed='true'] img {
+  opacity: 0.16;
+  filter: grayscale(1);
+  transition-duration: 0ms;
+}
+
+/* Puesta, pero todavía descargándose: el avatar aún no la lleva. */
+.percha[aria-busy='true'] img {
+  animation: latir 620ms ease-in-out infinite alternate;
+}
+
+@keyframes latir {
+  from {
+    opacity: 0.1;
+  }
+
+  to {
+    opacity: 0.5;
+  }
+}
+
+.percha:focus-visible {
+  outline-offset: -3px;
+  border-radius: var(--radio-etiqueta);
+}
+
+.nombre {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  margin: var(--e2) var(--e1) 0;
+  color: var(--tinta-suave);
+  font-size: var(--texto-s);
+  line-height: 1.25;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.percha[aria-pressed='true'] .nombre {
+  color: var(--tinta);
+}
+
+@media (hover: hover) {
+  .percha:hover .nombre {
+    color: var(--tinta);
+  }
+}

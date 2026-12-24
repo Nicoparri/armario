@@ -1,11 +1,14 @@
+import { AMBIENTE_INICIAL } from '@/ambientes/ambientes';
 import type { Outfit } from '@/db/outfits';
 import { cambiarOutfit, crearOutfit } from '@/estado/outfits';
+import { retratarPendientes } from '@/estado/retratos';
 import { useVestidor } from '@/estado/vestidor';
+import { useAmbiente } from '@/hooks/use-ambiente';
 import { useTarea } from '@/hooks/use-tarea';
 import { Boton } from './boton';
-import { CampoNombre } from './campo-nombre';
 import { Dialogo } from './dialogo';
 import estilos from './dialogo-guardar.module.css';
+import { FormularioOutfit, type DatosOutfit } from './formulario-outfit';
 
 type Props = {
   /** Outfit que se estaba cambiando, si lo hay. */
@@ -15,18 +18,25 @@ type Props = {
 
 export function DialogoGuardar({ abierto, alCerrar }: Props) {
   const puesto = useVestidor((estado) => estado.puesto);
-  const { hacer, ocupado, error } = useTarea(alCerrar);
+  const { id } = useAmbiente();
+  // El estudio es donde se está mientras no se elige otra cosa: no hace falta recordarlo.
+  const ambiente = id === AMBIENTE_INICIAL ? null : id;
+  const { hacer, ocupado, error } = useTarea(() => {
+    alCerrar();
+    retratarPendientes();
+  });
 
-  const crear = (nombre: string) => hacer(() => crearOutfit(nombre, puesto), `«${nombre}» guardado`);
+  const crear = ({ nombre, ...detalles }: DatosOutfit) =>
+    hacer(() => crearOutfit(nombre, puesto, detalles), `«${nombre}» guardado`);
 
   if (!abierto) {
     return (
       <Dialogo titulo="Guardar outfit" alCerrar={alCerrar} error={error} conTeclado>
-        <CampoNombre alEnviar={crear}>
+        <FormularioOutfit inicial={{ ambiente }} alEnviar={crear}>
           <Boton tipo="principal" enviar ocupado={ocupado}>
             Guardar
           </Boton>
-        </CampoNombre>
+        </FormularioOutfit>
       </Dialogo>
     );
   }
@@ -45,11 +55,11 @@ export function DialogoGuardar({ abierto, alCerrar }: Props) {
         }}
       >
         <summary>Guardar como outfit nuevo</summary>
-        <CampoNombre alEnviar={crear}>
+        <FormularioOutfit inicial={{ etiquetas: abierto.etiquetas, ambiente }} alEnviar={crear}>
           <Boton enviar ocupado={ocupado}>
             Guardar nuevo
           </Boton>
-        </CampoNombre>
+        </FormularioOutfit>
       </details>
     </Dialogo>
   );

@@ -1,11 +1,12 @@
 import { huecoDe } from '@/catalog/vestir';
 import type { Articulo, Color, Hueco } from '@/catalog/tipos';
+import { oklch } from './color';
 
 /**
  * El papel de fondo toma el tono de lo que llevas puesto. Todos los tonos comparten claridad e
  * intensidad (OKLCH), así que cualquier prenda se ve igual de bien sobre cualquiera de ellos.
  */
-const MATIZ: Partial<Record<Color, number>> = {
+export const MATIZ: Partial<Record<Color, number>> = {
   beige: 80,
   marron: 60,
   rojo: 15,
@@ -34,27 +35,6 @@ const CAPAS: Record<'claro' | 'oscuro', { centro: Capa; borde: Capa; ficha: Capa
 };
 
 export type Papel = { centro: string; borde: string; ficha: string };
-
-/** De OKLCH a `#rrggbb`, que entienden igual el CSS y el visor. */
-export function oklch(claridad: number, intensidad: number, matiz: number): string {
-  const angulo = (matiz * Math.PI) / 180;
-  const a = intensidad * Math.cos(angulo);
-  const b = intensidad * Math.sin(angulo);
-  const l = (claridad + 0.3963377774 * a + 0.2158037573 * b) ** 3;
-  const m = (claridad - 0.1055613458 * a - 0.0638541728 * b) ** 3;
-  const s = (claridad - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  const lineales = [
-    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
-    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
-  ];
-  const canales = lineales.map((x) => {
-    const canal = x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055;
-    const byte = Math.round(Math.min(1, Math.max(0, canal)) * 255);
-    return byte.toString(16).padStart(2, '0');
-  });
-  return `#${canales.join('')}`;
-}
 
 export function crearPapel(tono: Color | null, oscuro: boolean): Papel {
   const capas = CAPAS[oscuro ? 'oscuro' : 'claro'];

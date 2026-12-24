@@ -1,12 +1,8 @@
 .cabecera {
   display: flex;
   align-items: baseline;
-  gap: var(--e4);
+  gap: var(--e3);
   padding: var(--e4) var(--e4) 0;
-}
-
-.cabecera h1 {
-  margin-right: auto;
 }
 
 .cabecera p,
@@ -17,24 +13,19 @@
 
 .cabecera button {
   min-height: var(--toque);
+  margin-left: auto;
   /* Alto de sobra para el dedo sin mover la línea. */
   margin-block: calc(-1 * var(--e3));
   text-decoration: underline;
-  text-underline-offset: 0.2em;
-}
-
-.cuadricula {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(6.25rem, 1fr));
-  gap: var(--e4) var(--e3);
-  padding: var(--e2) var(--e4) var(--e5);
+  text-decoration-style: dashed;
+  text-underline-offset: 0.25em;
 }
 
 .vacio {
   display: grid;
   justify-items: start;
   gap: var(--e2);
-  padding: var(--e5) var(--e4);
+  padding: var(--e4);
 }
 
 .vacio p {
@@ -43,19 +34,4 @@
 
 .vacio button {
   margin-top: var(--e2);
-}
-
-@media (min-width: 45rem), (min-width: 35rem) and (max-height: 30rem) {
-  .cabecera {
-    padding: var(--e4) var(--e5) 0;
-  }
-
-  .cuadricula {
-    grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
-    padding: var(--e3) var(--e5) var(--e6);
-  }
-
-  .vacio {
-    padding-inline: var(--e5);
-  }
 }

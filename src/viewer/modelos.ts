@@ -37,10 +37,35 @@ function suavizarRecortes(escena: Object3D) {
       nucleo.alphaTest = NUCLEO;
       bordes.set(nucleo, borde);
     }
-    const contorno = new Mesh(malla.geometry, borde);
-    contorno.receiveShadow = true;
-    // Cuelga de la pieza original para ocultarse con ella.
+    // Es otra igual, para que también pestañee, y cuelga de la original para ocultarse con ella.
+    const contorno = malla.clone(false);
+    contorno.material = borde;
+    contorno.position.set(0, 0, 0);
+    contorno.quaternion.identity();
+    contorno.scale.setScalar(1);
+    contorno.castShadow = false;
     malla.add(contorno);
+  }
+}
+
+const PROYECCION = '#include <project_vertex>';
+const PROYECCION_ADELANTADA = `${PROYECCION}
+  vec4 adelantado = projectionMatrix * vec4( mvPosition.xyz * ( 1.0 - ADELANTO / length( mvPosition.xyz ) ), 1.0 );
+  gl_Position.z = adelantado.z / adelantado.w * gl_Position.w;`;
+
+const adelantarVertices: Material['onBeforeCompile'] = (sombreador) => {
+  sombreador.vertexShader = sombreador.vertexShader.replace(PROYECCION, PROYECCION_ADELANTADA);
+};
+
+/**
+ * Hace que una prenda tape lo que tiene justo debajo, como si estuviera unos milímetros más cerca de
+ * la cámara, pero sin moverla: al andar o doblarse, lo de debajo la atraviesa un poco y no asoma.
+ */
+export function adelantar(prenda: Object3D, metros: number) {
+  for (const material of materialesDe(prenda)) {
+    material.defines = { ...material.defines, ADELANTO: metros.toFixed(4) };
+    material.onBeforeCompile = adelantarVertices;
+    material.needsUpdate = true;
   }
 }
 
@@ -66,6 +91,10 @@ export function materialesDe(escena: Object3D): Set<Material> {
 
 const texturasDe = (material: Material) =>
   Object.values(material).filter((valor): valor is Texture => valor instanceof Texture);
+
+/** Todas las que usa un modelo, sin repetir. */
+export const texturasDelModelo = (escena: Object3D) =>
+  new Set([...materialesDe(escena)].flatMap(texturasDe));
 
 /** Los estampados se siguen leyendo cuando la tela queda de lado. */
 function afinarTexturas(escena: Object3D) {

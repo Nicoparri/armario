@@ -7,6 +7,8 @@ import { cargarModelo } from '@/viewer/modelos';
 import { avisar } from './avisos';
 import { cargarCabeza } from './cabeza';
 import { cargarOutfits } from './outfits';
+import { cargarPortadas } from './portadas';
+import { iniciarPreferencias } from './preferencias';
 import { iniciarVestidor } from './vestidor';
 
 type Inicio = {
@@ -36,7 +38,7 @@ export async function iniciar() {
     if (document.visibilityState !== 'visible') return;
     if (useInicio.getState().fallo) leerGuardado();
     // Otra pestaña puede haber cambiado los outfits mientras esta no se veía.
-    else cargarOutfits().catch(() => {});
+    else cargarOutfits().then(cargarPortadas, () => {});
   });
 }
 
@@ -48,7 +50,10 @@ export async function leerGuardado() {
     cargarOutfits(),
     cargarCabeza(),
     iniciarVestidor(() => avisar('No se ha podido recordar lo que llevas puesto.')),
+    iniciarPreferencias(() => avisar('No se han podido recordar tus preferencias.')),
   ]);
   const fallo = resultados.some(({ status }) => status === 'rejected');
   useInicio.setState({ listo: true, bloqueada: false, fallo });
+  // Sin esperarlas: no hacen falta para empezar.
+  cargarPortadas();
 }

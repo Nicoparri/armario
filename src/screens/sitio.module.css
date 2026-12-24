@@ -1,0 +1,158 @@
+.mandos {
+  display: flex;
+  align-items: center;
+  gap: var(--e2);
+  min-height: 3.75rem;
+  padding: 0 var(--e3);
+}
+
+.grupos {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  /* Si no caben todos, se difuminan por donde siguen. */
+  padding-right: var(--e4);
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 0.5rem calc(100% - var(--e4)),
+    transparent
+  );
+}
+
+.grupos::-webkit-scrollbar {
+  display: none;
+}
+
+.grupos button {
+  flex: none;
+  min-height: var(--toque);
+  padding: 0 0.5rem;
+  color: var(--tinta-suave);
+  font-size: 0.9375rem;
+}
+
+.grupos button[aria-current='true'] {
+  color: var(--tinta);
+  font-weight: 720;
+}
+
+/* Móvil: una tira de ventanas que se recorre con el pulgar. */
+.tira {
+  position: relative;
+  display: flex;
+  gap: var(--e4);
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding: var(--e1) var(--e3) calc(var(--e3) + env(safe-area-inset-bottom));
+}
+
+.tira::-webkit-scrollbar {
+  display: none;
+}
+
+.tira h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.tira ul {
+  display: flex;
+  gap: var(--e2);
+}
+
+.ventana {
+  display: grid;
+  gap: 0.375rem;
+  width: 6rem;
+  color: var(--tinta-suave);
+  font-size: var(--texto-s);
+  text-align: left;
+}
+
+.vista {
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 3 / 4;
+  border-radius: var(--radio-etiqueta);
+  background: var(--suyo-fondo);
+  transition: transform var(--rapido) var(--curva);
+}
+
+.ventana:active .vista {
+  transform: scale(0.96);
+}
+
+.ventana[aria-pressed='true'] {
+  color: var(--tinta);
+  font-weight: 700;
+}
+
+.ventana[aria-pressed='true'] .vista {
+  box-shadow: 0 0 0 2px var(--superficie), 0 0 0 4px var(--suyo);
+}
+
+/* Se está abriendo: todavía se ve el de antes. */
+.ventana[aria-busy='true'] .vista > * {
+  animation: latir 620ms ease-in-out infinite alternate;
+}
+
+@keyframes latir {
+  to {
+    opacity: 0.35;
+  }
+}
+
+.ventana:focus-visible {
+  outline-offset: 4px;
+}
+
+@media (min-width: 45rem), (min-width: 35rem) and (max-height: 30rem) {
+  /* «Hecho», siempre a mano aunque se baje. */
+  .mandos {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    justify-content: flex-end;
+    padding: var(--e2) var(--e4);
+    background: linear-gradient(to bottom, var(--superficie) 80%, transparent);
+  }
+
+  .grupos {
+    display: none;
+  }
+
+  .tira {
+    display: grid;
+    gap: var(--e5);
+    overflow: visible;
+    padding: 0 var(--e4) var(--e5);
+  }
+
+  .tira h2 {
+    position: static;
+    width: auto;
+    height: auto;
+    margin-bottom: var(--e2);
+    clip-path: none;
+  }
+
+  .tira ul {
+    display: grid;
+    /* Tres por fila como poco. */
+    grid-template-columns: repeat(auto-fill, minmax(min(5.75rem, 33.3% - var(--e2)), 1fr));
+    gap: var(--e3) var(--e2);
+  }
+
+  .ventana {
+    width: 100%;
+    scroll-margin: 4rem 0 var(--e4);
+  }
+}

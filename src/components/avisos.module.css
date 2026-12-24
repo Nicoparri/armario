@@ -1,8 +1,9 @@
 .avisos {
-  position: absolute;
-  z-index: 2;
-  /* Abajo: arriba taparían la cara del avatar o el título de la sección. */
-  inset: auto var(--e4) var(--e3);
+  position: fixed;
+  z-index: 4;
+  /* Justo encima de la sección: arriba taparían la cara del avatar o el título. */
+  inset: auto var(--e3)
+    calc(max(var(--tapa-abajo), var(--alto-nav) + env(safe-area-inset-bottom)) + var(--e2));
   display: grid;
   justify-items: center;
   pointer-events: none;
@@ -14,8 +15,8 @@
   gap: var(--e1);
   max-width: min(100%, 28rem);
   min-height: var(--toque);
-  padding: 0 1.25rem;
-  border-radius: var(--radio-hoja);
+  padding: 0 var(--e4);
+  border-radius: var(--radio-etiqueta);
   background: var(--tinta);
   color: var(--superficie);
   pointer-events: auto;
@@ -33,9 +34,10 @@
   min-width: var(--toque);
   min-height: var(--toque);
   padding: 0 var(--e2);
-  font-weight: 650;
+  font-weight: 700;
   text-decoration: underline;
-  text-underline-offset: 0.2em;
+  text-decoration-style: dashed;
+  text-underline-offset: 0.25em;
 }
 
 .aviso button:last-child {
@@ -55,7 +57,7 @@
 @media (min-width: 45rem), (min-width: 35rem) and (max-height: 30rem) {
   .avisos {
     justify-items: start;
-    inset: auto var(--e4) calc(env(safe-area-inset-bottom) + var(--e4))
+    inset: auto auto calc(env(safe-area-inset-bottom) + var(--e4))
       calc(env(safe-area-inset-left) + var(--e4));
   }
 }

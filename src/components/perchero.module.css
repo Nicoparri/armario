@@ -1,0 +1,35 @@
+.perchero {
+  --metal: color-mix(in srgb, var(--tinta) 58%, var(--superficie));
+  --ancho-percha: 7.25rem;
+  /* La prenda con su gancho, tres líneas de nombre y aire hasta la barra siguiente. */
+  --fila: 13rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--ancho-percha), 1fr));
+  /* Todas las filas miden lo mismo: así la barra y su luz se dibujan una sola vez, de fondo. */
+  grid-auto-rows: var(--fila);
+  padding: 0 var(--e1);
+  background:
+    linear-gradient(
+        to bottom,
+        transparent 0.1875rem,
+        color-mix(in srgb, var(--metal) 60%, white) 0.1875rem,
+        var(--metal) 0.3125rem,
+        color-mix(in srgb, var(--metal) 70%, black) 0.375rem,
+        white 0.4375rem 0.5rem,
+        transparent 0.5rem
+      )
+      0 0 / 100% var(--fila),
+    radial-gradient(
+        ellipse 62% 78% at 50% 0.4375rem,
+        color-mix(in srgb, var(--luz) 40%, transparent),
+        color-mix(in srgb, var(--luz) 14%, transparent) 60%,
+        transparent
+      )
+      0 0 / 100% var(--fila);
+}
+
+.perchero li {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+}

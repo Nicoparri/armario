@@ -1,0 +1,234 @@
+/* Donde cabe el cuadro: entre el borde de arriba y los mandos. */
+.libre {
+  position: fixed;
+  inset: calc(env(safe-area-inset-top) + var(--e3)) var(--e3)
+    calc(env(safe-area-inset-bottom) + 11.25rem);
+  display: grid;
+  place-items: center;
+  container-type: size;
+  pointer-events: none;
+}
+
+.cuadro {
+  width: min(100cqw, 100cqh * var(--forma));
+  aspect-ratio: var(--forma);
+  /* Lo que no sale en la foto, a oscuras. */
+  box-shadow: 0 0 0 100vmax rgb(8 8 14 / 0.66);
+  background:
+    linear-gradient(var(--acento) 0 0) 0 0 / 1.5rem 3px,
+    linear-gradient(var(--acento) 0 0) 0 0 / 3px 1.5rem,
+    linear-gradient(var(--acento) 0 0) 100% 0 / 1.5rem 3px,
+    linear-gradient(var(--acento) 0 0) 100% 0 / 3px 1.5rem,
+    linear-gradient(var(--acento) 0 0) 0 100% / 1.5rem 3px,
+    linear-gradient(var(--acento) 0 0) 0 100% / 3px 1.5rem,
+    linear-gradient(var(--acento) 0 0) 100% 100% / 1.5rem 3px,
+    linear-gradient(var(--acento) 0 0) 100% 100% / 3px 1.5rem;
+  background-repeat: no-repeat;
+}
+
+.destello {
+  position: absolute;
+  inset: -100vmax;
+  background: white;
+  opacity: 0;
+  animation: destellar 420ms ease-out;
+}
+
+@keyframes destellar {
+  from {
+    opacity: 0.9;
+  }
+}
+
+.mandos {
+  position: relative;
+  pointer-events: auto;
+  display: grid;
+  align-content: end;
+  gap: var(--e2);
+  height: calc(10.5rem + env(safe-area-inset-bottom));
+  padding: 0 var(--e3) calc(var(--e4) + env(safe-area-inset-bottom));
+}
+
+/* En el móvil no hace falta decir que es una foto. */
+.mandos h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.poses {
+  display: flex;
+  gap: var(--e1);
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  margin: 0 calc(-1 * var(--e3));
+  padding: 0 var(--e3);
+}
+
+.poses::-webkit-scrollbar {
+  display: none;
+}
+
+.poses button,
+.formatos button {
+  flex: none;
+  min-width: var(--toque);
+  min-height: var(--toque);
+  padding: 0 0.625rem;
+  color: rgb(255 255 255 / 0.82);
+  font-size: 0.9375rem;
+}
+
+.poses button[aria-pressed='true'],
+.formatos button[aria-pressed='true'] {
+  color: var(--acento);
+  font-weight: 760;
+}
+
+.mandos button:focus-visible {
+  outline-color: white;
+}
+
+.disparo {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: var(--e2);
+}
+
+.disparo > :first-child {
+  justify-self: start;
+}
+
+.disparador {
+  width: 4.75rem;
+  height: 4.75rem;
+  border: 3px solid white;
+  border-radius: var(--radio-boton);
+  background: radial-gradient(circle, var(--acento) 62%, transparent 63%);
+  transition: transform var(--rapido) var(--curva);
+}
+
+.disparador:active {
+  transform: scale(0.93);
+}
+
+.disparador[aria-disabled='true'] {
+  opacity: 0.5;
+}
+
+.formatos {
+  justify-self: end;
+  display: flex;
+  margin-right: calc(-1 * var(--e2));
+}
+
+.formatos button {
+  min-width: 2.75rem;
+  padding: 0 0.1875rem;
+}
+
+.revelada {
+  max-width: 100%;
+  max-height: min(56dvh, 34rem);
+  margin: 0 auto;
+  border: 0.625rem solid white;
+  box-shadow: 0 0.25rem 1.25rem rgb(0 0 0 / 0.3);
+  animation: revelar var(--lento) ease-out;
+}
+
+@keyframes revelar {
+  from {
+    filter: brightness(1.7) saturate(0.2);
+  }
+}
+
+.acciones {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--e2);
+}
+
+.acciones > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 45rem), (min-width: 35rem) and (max-height: 30rem) {
+  .libre {
+    inset: calc(env(safe-area-inset-top) + var(--e4))
+      calc(var(--ancho-columna) + var(--e4)) calc(env(safe-area-inset-bottom) + var(--e4))
+      calc(env(safe-area-inset-left) + var(--e4));
+  }
+
+  .mandos {
+    grid-template:
+      'titulo cerrar'
+      'poses poses'
+      'formatos formatos'
+      'disparador disparador' / 1fr auto;
+    align-content: start;
+    gap: var(--e4);
+    height: auto;
+    min-height: 100%;
+    padding: var(--e4);
+    background: var(--superficie);
+  }
+
+  .mandos h1 {
+    position: static;
+    grid-area: titulo;
+    align-self: center;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+
+  .poses {
+    grid-area: poses;
+    flex-wrap: wrap;
+    margin: 0 -0.625rem;
+    padding: 0;
+  }
+
+  .disparo {
+    display: contents;
+  }
+
+  .disparo > :first-child {
+    grid-area: cerrar;
+  }
+
+  .formatos {
+    grid-area: formatos;
+    justify-self: start;
+    margin: 0 -0.625rem;
+  }
+
+  .formatos button {
+    padding: 0 0.625rem;
+  }
+
+  .poses button,
+  .formatos button {
+    color: var(--tinta-suave);
+  }
+
+  .poses button[aria-pressed='true'],
+  .formatos button[aria-pressed='true'] {
+    color: var(--tinta);
+  }
+
+  .mandos button:focus-visible {
+    outline-color: var(--tinta);
+  }
+
+  .disparador {
+    grid-area: disparador;
+    justify-self: center;
+    border-color: var(--tinta);
+  }
+}

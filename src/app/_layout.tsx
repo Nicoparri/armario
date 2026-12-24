@@ -5,6 +5,9 @@ import { useEffect } from 'react';
 
 import { Marco } from '@/components/marco';
 import { iniciar } from '@/estado/inicio';
+import { cargarFuente } from '@/theme/fuente';
+
+cargarFuente();
 
 export default function Layout() {
   useEffect(() => {

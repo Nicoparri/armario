@@ -3,13 +3,21 @@ import { HUECOS } from '@/catalog/tipos';
 import { huecoDe } from '@/catalog/vestir';
 import { validarCabeza } from '@/viewer/validar-glb';
 import { CLAVE_CABEZA, leerCabeza, type ArchivoCabeza } from './avatar';
-import { base } from './base';
+import { enTransaccion } from './base';
+import { limpiarEtiquetas } from './etiquetas';
 import { LARGO_NOMBRE, leerOutfits, type Outfit } from './outfits';
+import { CLAVES, leerPreferencias, reconocer, type Preferencias } from './preferencias';
 
 const FORMATO = 'armario-copia';
-const VERSION = 1;
+/** La que se escribe. La 1 se sigue leyendo: es la de la 1.0, sin lo que se añadió después. */
+const VERSION = 2;
 
-export type Contenido = { outfits: Outfit[]; cabeza: ArchivoCabeza | null };
+export type Contenido = {
+  outfits: Outfit[];
+  cabeza: ArchivoCabeza | null;
+  /** Solo si se ha elegido alguna. Lo que no trae la copia se queda como esté en el dispositivo. */
+  preferencias?: Partial<Preferencias>;
+};
 
 /** Motivo por el que no se puede restaurar, listo para mostrarse. */
 export class CopiaNoValida extends Error {}
@@ -33,10 +41,11 @@ function deBase64(texto: string): ArrayBuffer {
   return bytes.buffer;
 }
 
-export function escribirCopia({ outfits, cabeza }: Contenido): string {
+export function escribirCopia({ outfits, cabeza, preferencias }: Contenido): string {
   return JSON.stringify({
     formato: FORMATO,
     version: VERSION,
+    preferencias,
     outfits,
     cabeza: cabeza && { nombre: cabeza.nombre, datos: aBase64(cabeza.datos) },
   });
@@ -51,8 +60,28 @@ const esTexto = (valor: unknown, maximo = 200): valor is string =>
 const esFecha = (valor: unknown): valor is string =>
   esTexto(valor) && !Number.isNaN(Date.parse(valor));
 
+/** Tienen que ser justo las que habría guardado la app: limpiarlas no cambia nada. */
+function sonEtiquetas(valor: unknown): valor is string[] {
+  if (!Array.isArray(valor) || !valor.every((etiqueta) => typeof etiqueta === 'string'))
+    return false;
+  const limpias = limpiarEtiquetas(valor);
+  return limpias.length === valor.length && limpias.every((etiqueta, i) => etiqueta === valor[i]);
+}
+
+/** Lo que se añadió en la versión 2. */
+function leerDetalles({ favorito, etiquetas, ambiente }: Record<string, unknown>) {
+  if (
+    typeof favorito !== 'boolean' ||
+    !sonEtiquetas(etiquetas) ||
+    (ambiente !== null && !esTexto(ambiente))
+  ) {
+    throw new CopiaNoValida(NO_ES_COPIA);
+  }
+  return { favorito, etiquetas, ambiente };
+}
+
 /** Copia campo a campo: nada que no se conozca llega a la base. */
-function leerOutfit(valor: unknown): Outfit {
+function leerOutfit(valor: unknown, version: number): Outfit {
   if (!esObjeto(valor) || !esObjeto(valor.articulos)) throw new CopiaNoValida(NO_ES_COPIA);
   const { id, nombre, creado, actualizado, articulos } = valor;
   const huecos = Object.entries(articulos);
@@ -73,7 +102,23 @@ function leerOutfit(valor: unknown): Outfit {
     const articulo = buscarArticulo(a as string);
     return [articulo ? huecoDe(articulo) : hueco, a];
   });
-  return { id, nombre, creado, actualizado, articulos: Object.fromEntries(ordenados) };
+  const detalles =
+    version === 1 ? { favorito: false, etiquetas: [], ambiente: null } : leerDetalles(valor);
+  return { id, nombre, creado, actualizado, articulos: Object.fromEntries(ordenados), ...detalles };
+}
+
+function leerPreferenciasCopiadas(valor: unknown): Partial<Preferencias> | undefined {
+  if (valor === undefined) return undefined;
+  if (!esObjeto(valor)) throw new CopiaNoValida(NO_ES_COPIA);
+  const { ambiente, movimiento } = valor;
+  const elegidas = reconocer(valor);
+  if (
+    (ambiente !== undefined && !esTexto(ambiente)) ||
+    (movimiento !== undefined && !elegidas.movimiento)
+  ) {
+    throw new CopiaNoValida(NO_ES_COPIA);
+  }
+  return elegidas;
 }
 
 function leerCabezaCopiada(valor: unknown): ArchivoCabeza | null {
@@ -103,40 +148,51 @@ export function leerCopia(texto: string): Contenido {
   if (!esObjeto(copia) || copia.formato !== FORMATO || !Array.isArray(copia.outfits)) {
     throw new CopiaNoValida(NO_ES_COPIA);
   }
-  if (copia.version !== VERSION) {
+  const { version } = copia;
+  if (version !== 1 && version !== VERSION) {
     throw new CopiaNoValida('La copia es de otra versión de Armario. Actualiza la app y repítelo.');
   }
-  const outfits = copia.outfits.map(leerOutfit);
+  const outfits = copia.outfits.map((outfit) => leerOutfit(outfit, version));
   if (new Set(outfits.map(({ id }) => id)).size !== outfits.length) {
     throw new CopiaNoValida(NO_ES_COPIA);
   }
-  return { outfits, cabeza: leerCabezaCopiada(copia.cabeza) };
+  return {
+    outfits,
+    cabeza: leerCabezaCopiada(copia.cabeza),
+    preferencias: version === 1 ? undefined : leerPreferenciasCopiadas(copia.preferencias),
+  };
 }
 
 export async function leerContenido(): Promise<Contenido> {
-  const [outfits, cabeza] = await Promise.all([leerOutfits(), leerCabeza()]);
-  return { outfits, cabeza: cabeza ?? null };
+  const [outfits, cabeza, preferencias] = await Promise.all([
+    leerOutfits(),
+    leerCabeza(),
+    leerPreferencias(),
+  ]);
+  return {
+    outfits,
+    cabeza: cabeza ?? null,
+    preferencias: Object.keys(preferencias).length > 0 ? preferencias : undefined,
+  };
 }
 
 /** Reemplaza todo en una sola transacción: si algo falla, el dispositivo se queda como estaba. */
-export async function reemplazarContenido({ outfits, cabeza }: Contenido): Promise<void> {
-  const tx = (await base()).transaction(['outfits', 'avatar'], 'readwrite');
-  const tiendaOutfits = tx.objectStore('outfits');
-  const avatar = tx.objectStore('avatar');
-  // Si falla antes de esperarla, su rechazo quedaría sin atender.
-  tx.done.catch(() => {});
-  try {
+export const reemplazarContenido = ({ outfits, cabeza, preferencias }: Contenido): Promise<void> =>
+  enTransaccion(['outfits', 'avatar', 'portadas', 'preferencias'], async (tx) => {
+    const tiendaOutfits = tx.objectStore('outfits');
+    const avatar = tx.objectStore('avatar');
     await tiendaOutfits.clear();
     await avatar.clear();
     for (const outfit of outfits) await tiendaOutfits.put(outfit);
     if (cabeza) await avatar.put(cabeza, CLAVE_CABEZA);
-    await tx.done;
-  } catch (error) {
-    try {
-      tx.abort();
-    } catch {
-      // Ya la había anulado el navegador.
+
+    // Quedan las de los outfits que siguen. Si ahora llevan otra ropa, su firma ya no coincide.
+    const portadas = tx.objectStore('portadas');
+    const siguen = new Set(outfits.map(({ id }) => id));
+    for (const id of await portadas.getAllKeys()) if (!siguen.has(id)) await portadas.delete(id);
+
+    for (const clave of CLAVES) {
+      const valor = preferencias?.[clave];
+      if (valor) await tx.objectStore('preferencias').put(valor, clave);
     }
-    throw error;
-  }
-}
+  });

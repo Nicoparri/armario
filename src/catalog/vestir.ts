@@ -13,6 +13,17 @@ const INCOMPATIBLES: Partial<Record<Hueco, Hueco[]>> = {
 
 export const huecoDe = ({ category }: Articulo): Hueco => CATEGORIAS[category].hueco;
 
+/** Qué va por encima de qué: la piel es la 0. */
+const CAPAS: Partial<Record<Hueco, number>> = {
+  calzado: 1,
+  inferior: 1,
+  cuerpo: 2,
+  superior: 2,
+  exterior: 3,
+};
+
+export const capaDe = (articulo: Articulo) => CAPAS[huecoDe(articulo)] ?? 0;
+
 export const estaPuesto = (puesto: Puesto, articulo: Articulo) =>
   puesto[huecoDe(articulo)] === articulo.id;
 

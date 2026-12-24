@@ -1,0 +1,19 @@
+.gancho {
+  position: absolute;
+  inset: 0 0 auto;
+  width: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: var(--metal);
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.gancho[data-forma='pinzas'] {
+  z-index: 1;
+}
+
+.gancho[data-forma='balda'] {
+  stroke-width: 1.4;
+}

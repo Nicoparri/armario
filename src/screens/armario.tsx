@@ -1,7 +1,8 @@
 import { CATALOGO } from '@/catalog/catalogo';
 import { filtrar, hayFiltros, SIN_FILTROS } from '@/catalog/filtros';
 import { Boton } from '@/components/boton';
-import { Ficha } from '@/components/ficha';
+import { Panel } from '@/components/panel';
+import { Perchero } from '@/components/perchero';
 import { SelectorFiltros } from '@/components/selector-filtros';
 import { filtrarPor, useFiltros } from '@/estado/filtros';
 import { useTitulo } from '@/hooks/use-titulo';
@@ -18,29 +19,21 @@ export function Armario() {
   };
 
   return (
-    <>
+    <Panel reparto="hoja">
       <header className={estilos.cabecera}>
         <h1 tabIndex={-1}>Armario</h1>
+        <p role="status">{articulos.length === 1 ? '1 prenda' : `${articulos.length} prendas`}</p>
         {hayFiltros(filtros) && articulos.length > 0 && (
           <button type="button" onClick={quitarFiltros}>
             Quitar filtros
           </button>
         )}
-        <p role="status">
-          {articulos.length === 1 ? '1 artículo' : `${articulos.length} artículos`}
-        </p>
       </header>
 
       <SelectorFiltros filtros={filtros} alCambiar={filtrarPor} />
 
       {articulos.length > 0 ? (
-        <ul className={estilos.cuadricula}>
-          {articulos.map((articulo) => (
-            <li key={articulo.id}>
-              <Ficha articulo={articulo} />
-            </li>
-          ))}
-        </ul>
+        <Perchero articulos={articulos} />
       ) : (
         <div className={estilos.vacio}>
           <h2>Nada encaja con esos filtros</h2>
@@ -48,6 +41,6 @@ export function Armario() {
           <Boton onClick={quitarFiltros}>Quitar filtros</Boton>
         </div>
       )}
-    </>
+    </Panel>
   );
 }

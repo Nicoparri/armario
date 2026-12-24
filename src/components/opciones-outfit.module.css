@@ -1,0 +1,34 @@
+.opciones {
+  display: grid;
+  margin: 0 calc(-1 * var(--e2));
+}
+
+.opciones button {
+  display: flex;
+  align-items: center;
+  gap: var(--e3);
+  min-height: 3rem;
+  padding: var(--e2);
+  border-radius: var(--radio-etiqueta);
+  text-align: left;
+}
+
+.opciones svg {
+  flex: none;
+  color: var(--tinta-suave);
+}
+
+.opciones button:disabled {
+  opacity: 0.4;
+}
+
+.opciones [data-peligro='true'],
+.opciones [data-peligro='true'] svg {
+  color: var(--peligro);
+}
+
+@media (hover: hover) {
+  .opciones button:enabled:hover {
+    background: var(--relieve);
+  }
+}

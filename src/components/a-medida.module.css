@@ -1,0 +1,15 @@
+.aMedida {
+  display: grid;
+  overflow: hidden;
+  /* La tabla de anchuras no cuenta con los ajustes entre letras. */
+  font-kerning: none;
+  font-variant-ligatures: none;
+  letter-spacing: 0;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.aMedida > span {
+  line-height: 1.02;
+  text-overflow: ellipsis;
+}

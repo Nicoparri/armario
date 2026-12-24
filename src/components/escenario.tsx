@@ -1,35 +1,36 @@
-import { useMemo, useState } from 'react';
+import { router } from 'expo-router';
+import { useEffect, useMemo } from 'react';
 
+import { AMBIENTE_INICIAL, buscarAmbiente } from '@/ambientes/ambientes';
 import { buscarArticulo, CATALOGO } from '@/catalog/catalogo';
-import type { Articulo } from '@/catalog/tipos';
-import { articulosDe, huecoDe, nodosOcultos } from '@/catalog/vestir';
+import type { Hueco } from '@/catalog/tipos';
+import { articulosDe, type Puesto } from '@/catalog/vestir';
 import { avisar } from '@/estado/avisos';
 import { useCabeza } from '@/estado/cabeza';
+import { dejarDeMirar, mirar, useEscena } from '@/estado/escena';
 import { useInicio } from '@/estado/inicio';
-import { ofrecerVolver, quitar, quitarTodo, useVestidor } from '@/estado/vestidor';
-import { useMedia, useOscuro } from '@/hooks/use-media';
+import { preferir, usePreferencias } from '@/estado/preferencias';
+import { hayRopa, ofrecerVolver, quitar, quitarTodo, useVestidor } from '@/estado/vestidor';
+import { useAmbiente } from '@/hooks/use-ambiente';
+import { useOscuro } from '@/hooks/use-media';
+import { useQuieto } from '@/hooks/use-quieto';
+import { useRetenido } from '@/hooks/use-retenido';
 import { crearPapel, tonoDe } from '@/theme/papel';
 import { rutaPublica } from '@/utils/ruta-publica';
-import { ANCLAS, MANIQUI, type Avatar } from '@/viewer/avatar';
+import { describirAvatar } from '@/viewer/avatar';
+import { platoActual, useEnEscena } from '@/viewer/en-escena';
+import { PUNTOS } from '@/viewer/puntos';
 import { Visor } from '@/viewer/visor';
 import { BotonIcono } from './boton';
 import estilos from './escenario.module.css';
+import { VistaDeSitio } from './vista-de-sitio';
 
 const MODELOS = CATALOGO.map(({ model }) => rutaPublica(model));
 
-function describirAvatar(articulos: readonly Articulo[], cabeza: string | null): Avatar {
-  return {
-    maniqui: MANIQUI,
-    cabeza,
-    ocultos: nodosOcultos(articulos),
-    piezas: articulos.map((articulo) => ({
-      id: articulo.id,
-      modelo: rutaPublica(articulo.model),
-      ancla: (ANCLAS as Partial<typeof ANCLAS & Record<string, undefined>>)[huecoDe(articulo)],
-      ocultos: nodosOcultos(articulos, articulo),
-    })),
-  };
-}
+const decirRopa = (puesto: Puesto) =>
+  articulosDe(puesto)
+    .articulos.map(({ name }) => name)
+    .join(', ') || 'nada, solo la ropa interior';
 
 /** Lo que no se ha podido cargar se quita: si no, saldría como puesto sin estarlo. */
 function retirarFallos(ids: string[]) {
@@ -44,38 +45,113 @@ function retirarFallos(ids: string[]) {
   ofrecerVolver(anterior, texto, 'Reintentar');
 }
 
+/** El estudio no tiene archivos: siempre se puede volver a él. */
+function volverAlEstudio(id: string) {
+  preferir({ ambiente: AMBIENTE_INICIAL });
+  avisar(`No se ha podido abrir «${buscarAmbiente(id)?.nombre ?? id}».`, {
+    texto: 'Reintentar',
+    alPulsar: () => preferir({ ambiente: id }),
+  });
+}
+
 function desvestir() {
   const anterior = useVestidor.getState();
   quitarTodo();
+  mirar(null);
   ofrecerVolver(anterior, 'Avatar sin ropa', 'Deshacer');
 }
 
-/** El avatar vestido, siempre montado: cambiar de sección no vuelve a cargarlo. */
-export function Escenario() {
+/** Enseña de cerca la parte tocada, y él se la mira. Otra vez en la misma, o fuera, se ve entero. */
+function tocarAvatar(hueco: Hueco | null) {
+  if (!hueco || hueco === useEscena.getState().hueco) {
+    mirar(null);
+    return;
+  }
+  mirar(hueco);
+  platoActual()?.pedir(PUNTOS[hueco].reaccion);
+}
+
+const UN_RATO = 5 * 60_000;
+/** Desde cuándo no se ve la app: antes de abrirla, desde siempre. */
+let ausente = -Infinity;
+
+/** Al abrir la app, y al volver a ella después de un rato. */
+function saludar() {
+  setTimeout(() => {
+    const plato = platoActual();
+    // Si no lo hay, se está montando otro lienzo: saludará al estrenarlo.
+    if (!plato || Date.now() - ausente < UN_RATO) return;
+    ausente = Infinity;
+    plato.pedir('saludar');
+  }, 700);
+}
+
+function useSaludoAlVolver() {
+  useEffect(() => {
+    const cambiar = () => {
+      if (document.visibilityState === 'visible') saludar();
+      else ausente = Date.now();
+    };
+    document.addEventListener('visibilitychange', cambiar);
+    return () => document.removeEventListener('visibilitychange', cambiar);
+  }, []);
+}
+
+type Props = {
+  /** La sección lo tapa por completo. */
+  oculto: boolean;
+  /** Con sus botones, y se puede tocar el avatar para mirar una prenda de cerca. */
+  conMandos: boolean;
+};
+
+/** El avatar vestido, a toda pantalla y siempre montado: cambiar de sección no vuelve a cargarlo. */
+export function Escenario({ oculto, conMandos }: Props) {
   const listo = useInicio((estado) => estado.listo);
   const puesto = useVestidor((estado) => estado.puesto);
+  const { comparados, margenes, pose, volando } = useEscena();
+  const plato = useEnEscena((estado) => estado.plato);
   const cabeza = useCabeza((estado) => estado.cabeza?.url ?? null);
+  const elegido = usePreferencias((estado) => estado.ambiente);
   const oscuro = useOscuro();
-  const sinMovimiento = useMedia('(prefers-reduced-motion: reduce)');
-  const [reinicios, setReinicios] = useState(0);
+  const quieto = useQuieto();
+  useSaludoAlVolver();
 
-  const articulos = useMemo(() => articulosDe(puesto).articulos, [puesto]);
-  const avatar = useMemo(() => describirAvatar(articulos, cabeza), [articulos, cabeza]);
-  const tono = tonoDe(articulos);
+  const conjuntos = useMemo(() => comparados ?? [puesto], [comparados, puesto]);
+  const descritos = useMemo(
+    () => conjuntos.map((conjunto) => describirAvatar(conjunto, cabeza)),
+    [conjuntos, cabeza],
+  );
+  const avatares = useRetenido(descritos, volando > 0);
+  const tono = tonoDe(articulosDe(puesto).articulos);
   const papel = useMemo(() => crearPapel(tono, oscuro), [tono, oscuro]);
-  const ropa = articulos.map(({ name }) => name).join(', ') || 'nada, solo la ropa interior';
+
+  // Si iOS descarta el lienzo se monta otro, que tiene que seguir mirando a lo mismo.
+  useEffect(() => plato?.mirar(useEscena.getState().hueco), [plato]);
 
   return (
-    <section className={estilos.escenario} aria-label="Avatar" style={{ background: papel.borde }}>
+    <section
+      className={estilos.escenario}
+      aria-label="Avatar"
+      data-oculto={oculto}
+      inert={oculto}
+    >
       {listo ? (
         <Visor
-          avatar={avatar}
+          avatares={avatares}
+          proximos={descritos}
+          ambiente={elegido}
           papel={papel}
+          margenes={margenes}
+          pose={pose}
+          quieto={quieto}
+          oculto={oculto}
           etiqueta="Vista del avatar. Flechas para girar, más y menos para acercar, cero para volver al frente."
-          reinicios={reinicios}
-          sinMovimiento={sinMovimiento}
           siguientes={MODELOS}
           alFallar={retirarFallos}
+          alFallarAmbiente={volverAlEstudio}
+          alTocar={conMandos ? (tocado) => tocarAvatar(tocado?.hueco ?? null) : undefined}
+          alAlejarse={dejarDeMirar}
+          alEstrenar={saludar}
         />
       ) : (
         <p className={estilos.espera} role="status">
@@ -83,22 +159,50 @@ export function Escenario() {
         </p>
       )}
       <p className="solo-lectores" role="status">
-        Lleva puesto: {ropa}.
+        {comparados
+          ? `Uno lleva: ${decirRopa(comparados[0])}. El otro: ${decirRopa(comparados[1])}.`
+          : `Lleva puesto: ${decirRopa(puesto)}.`}
       </p>
-      <div className={estilos.controles}>
-        <BotonIcono icono="frente" etiqueta="Vista inicial" onClick={() => setReinicios((n) => n + 1)} />
-        {articulos.length > 0 && (
-          <BotonIcono
-            icono="percha"
-            etiqueta="Quitar toda la ropa"
-            onClick={({ currentTarget }) => {
-              // Este botón desaparece: el foco pasa al de al lado.
-              (currentTarget.previousElementSibling as HTMLElement).focus();
-              desvestir();
-            }}
-          />
-        )}
-      </div>
+      {conMandos && <Mandos conRopa={hayRopa(puesto)} />}
     </section>
+  );
+}
+
+function Mandos({ conRopa }: { conRopa: boolean }) {
+  const ambiente = useAmbiente();
+  return (
+    <div className={estilos.mandos}>
+      <button
+        type="button"
+        className={estilos.sitio}
+        aria-label={`Cambiar de sitio. Ahora: ${ambiente.nombre}`}
+        title="Cambiar de sitio"
+        onClick={() => router.navigate('/sitio')}
+      >
+        <VistaDeSitio ambiente={ambiente} />
+      </button>
+      <BotonIcono flota icono="camara" etiqueta="Hacer una foto" onClick={() => router.navigate('/foto')} />
+      <BotonIcono
+        flota
+        icono="frente"
+        etiqueta="Vista inicial"
+        onClick={() => {
+          mirar(null);
+          platoActual()?.volver();
+        }}
+      />
+      {conRopa && (
+        <BotonIcono
+          flota
+          icono="percha"
+          etiqueta="Quitar toda la ropa"
+          onClick={({ currentTarget }) => {
+            // Este botón desaparece: el foco pasa al de al lado.
+            (currentTarget.previousElementSibling as HTMLElement).focus();
+            desvestir();
+          }}
+        />
+      )}
+    </div>
   );
 }

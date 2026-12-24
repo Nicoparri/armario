@@ -12,29 +12,30 @@ export const HUECOS = [
 ] as const;
 export type Hueco = (typeof HUECOS)[number];
 
+/** `uno`: como se llama a una sola prenda. */
 export const CATEGORIAS = {
-  camiseta: { nombre: 'Camisetas', hueco: 'superior' },
-  camisa: { nombre: 'Camisas', hueco: 'superior' },
-  jersey: { nombre: 'Jerséis', hueco: 'superior' },
-  sudadera: { nombre: 'Sudaderas', hueco: 'superior' },
-  pantalon: { nombre: 'Pantalones', hueco: 'inferior' },
-  pantalon_corto: { nombre: 'Pantalones cortos', hueco: 'inferior' },
-  falda: { nombre: 'Faldas', hueco: 'inferior' },
-  vestido: { nombre: 'Vestidos', hueco: 'cuerpo' },
-  mono: { nombre: 'Monos', hueco: 'cuerpo' },
-  chaqueta: { nombre: 'Chaquetas', hueco: 'exterior' },
-  abrigo: { nombre: 'Abrigos', hueco: 'exterior' },
-  zapatillas: { nombre: 'Zapatillas', hueco: 'calzado' },
-  zapatos: { nombre: 'Zapatos', hueco: 'calzado' },
-  botas: { nombre: 'Botas', hueco: 'calzado' },
-  sandalias: { nombre: 'Sandalias', hueco: 'calzado' },
-  gorra: { nombre: 'Gorras', hueco: 'cabeza' },
-  gorro: { nombre: 'Gorros', hueco: 'cabeza' },
-  gafas_vista: { nombre: 'Gafas de vista', hueco: 'cara' },
-  gafas_sol: { nombre: 'Gafas de sol', hueco: 'cara' },
-  reloj: { nombre: 'Relojes', hueco: 'muneca_izq' },
-  pulsera: { nombre: 'Pulseras', hueco: 'muneca_der' },
-} as const satisfies Record<string, { nombre: string; hueco: Hueco }>;
+  camiseta: { nombre: 'Camisetas', uno: 'Camiseta', hueco: 'superior' },
+  camisa: { nombre: 'Camisas', uno: 'Camisa', hueco: 'superior' },
+  jersey: { nombre: 'Jerséis', uno: 'Jersey', hueco: 'superior' },
+  sudadera: { nombre: 'Sudaderas', uno: 'Sudadera', hueco: 'superior' },
+  pantalon: { nombre: 'Pantalones', uno: 'Pantalón', hueco: 'inferior' },
+  pantalon_corto: { nombre: 'Pantalones cortos', uno: 'Pantalón corto', hueco: 'inferior' },
+  falda: { nombre: 'Faldas', uno: 'Falda', hueco: 'inferior' },
+  vestido: { nombre: 'Vestidos', uno: 'Vestido', hueco: 'cuerpo' },
+  mono: { nombre: 'Monos', uno: 'Mono', hueco: 'cuerpo' },
+  chaqueta: { nombre: 'Chaquetas', uno: 'Chaqueta', hueco: 'exterior' },
+  abrigo: { nombre: 'Abrigos', uno: 'Abrigo', hueco: 'exterior' },
+  zapatillas: { nombre: 'Zapatillas', uno: 'Zapatillas', hueco: 'calzado' },
+  zapatos: { nombre: 'Zapatos', uno: 'Zapatos', hueco: 'calzado' },
+  botas: { nombre: 'Botas', uno: 'Botas', hueco: 'calzado' },
+  sandalias: { nombre: 'Sandalias', uno: 'Sandalias', hueco: 'calzado' },
+  gorra: { nombre: 'Gorras', uno: 'Gorra', hueco: 'cabeza' },
+  gorro: { nombre: 'Gorros', uno: 'Gorro', hueco: 'cabeza' },
+  gafas_vista: { nombre: 'Gafas de vista', uno: 'Gafas', hueco: 'cara' },
+  gafas_sol: { nombre: 'Gafas de sol', uno: 'Gafas de sol', hueco: 'cara' },
+  reloj: { nombre: 'Relojes', uno: 'Reloj', hueco: 'muneca_izq' },
+  pulsera: { nombre: 'Pulseras', uno: 'Pulsera', hueco: 'muneca_der' },
+} as const satisfies Record<string, { nombre: string; uno: string; hueco: Hueco }>;
 export type Categoria = keyof typeof CATEGORIAS;
 
 export const COLORES = {

@@ -1,22 +1,28 @@
 /*
- * Sistema de diseño. La interfaz es solo tinta y papel: el color lo pone la ropa
- * (ver papel.ts). Ningún otro archivo define colores, tamaños ni tiempos propios.
+ * Sistema de diseño. La interfaz es ropa colgada y etiquetas: lo que se pulsa y tiene nombre es una
+ * etiqueta de tela, cortada a escuadra; lo demás son botones redondos. Los colores los pone el sitio
+ * en el que está el avatar (ver tema.ts); estos son los de antes de saber cuál es. Ningún otro
+ * archivo define colores, tamaños de letra ni tiempos propios.
  */
 :root {
   color-scheme: light dark;
 
-  --tinta: #1d212b;
-  --tinta-suave: #5f6573;
-  --superficie: #fbfbfa;
-  --relieve: #efeff0;
-  --linea: #dfe0e2;
-  --peligro: #b3261e;
-  --velo: rgb(29 33 43 / 0.42);
+  --superficie: #f3f3f6;
+  --relieve: #e4e4ea;
+  --linea: #cfcfd8;
+  --tinta: #1f1f2b;
+  --tinta-suave: #575767;
+  --acento: #cbbcf6;
+  --sobre-acento: #17112a;
+  --peligro: #a8201a;
+  --velo: rgb(8 8 14 / 0.55);
+  /* La luz de la barra del perchero. */
+  --luz: #ffffff;
 
   --texto-s: 0.8125rem;
   --texto-m: 1rem;
   --texto-l: 1.1875rem;
-  --texto-xl: 1.625rem;
+  --texto-xl: 1.75rem;
 
   --e1: 0.25rem;
   --e2: 0.5rem;
@@ -25,27 +31,28 @@
   --e5: 1.5rem;
   --e6: 2.5rem;
 
-  /* El papel se corta a escuadra; lo que se pulsa es redondo. */
-  --radio-papel: 0.1875rem;
-  --radio-hoja: 1.375rem;
+  --radio-etiqueta: 0.1875rem;
+  --radio-hoja: 1.25rem;
   --radio-boton: 62.4375rem;
   --toque: 2.75rem;
+  --alto-nav: 3.25rem;
 
   --rapido: 140ms;
-  --medio: 260ms;
-  --lento: 480ms;
+  --medio: 280ms;
+  --lento: 520ms;
   --curva: cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* Se pasa un poco y vuelve, como algo que cuelga. */
+  --rebote: cubic-bezier(0.3, 1.5, 0.5, 1);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --tinta: #f3f1ed;
-    --tinta-suave: #a7acb8;
-    --superficie: #181b22;
-    --relieve: #252a34;
-    --linea: #333844;
-    --peligro: #ff9d92;
-    --velo: rgb(5 7 11 / 0.6);
+    --superficie: #17171f;
+    --relieve: #272732;
+    --linea: #3d3d4b;
+    --tinta: #f5f4f8;
+    --tinta-suave: #b6b5c4;
+    --peligro: #ffa59b;
   }
 }
 
@@ -67,14 +74,13 @@ body {
   margin: 0;
   background: var(--superficie);
   color: var(--tinta);
-  font: 400 var(--texto-m) / 1.4 system-ui, -apple-system, 'Segoe UI Variable', 'Segoe UI', Roboto,
-    sans-serif;
+  font: 460 var(--texto-m) / 1.4 Anybody, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-stretch: 94%;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   overscroll-behavior: none;
-  transition: background-color var(--lento) var(--curva);
 }
 
 h1,
@@ -93,22 +99,30 @@ ol {
 }
 
 h1 {
-  font-size: var(--texto-xl);
-  font-weight: 600;
-  line-height: 1.15;
-  letter-spacing: -0.025em;
+  /* En los móviles más estrechos tiene que caber al lado de un botón. */
+  font-size: clamp(1.375rem, 7.2vw, var(--texto-xl));
+  font-weight: 760;
+  font-stretch: 122%;
+  line-height: 1.05;
+}
+
+@media (min-width: 45rem), (min-width: 35rem) and (max-height: 30rem) {
+  h1 {
+    font-size: clamp(1.375rem, 2.6vw, var(--texto-xl));
+  }
 }
 
 h2 {
   font-size: var(--texto-l);
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: -0.012em;
+  font-weight: 700;
+  font-stretch: 112%;
+  line-height: 1.2;
 }
 
 button,
 input {
   font: inherit;
+  font-stretch: inherit;
   color: inherit;
 }
 

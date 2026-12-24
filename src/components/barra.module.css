@@ -1,0 +1,72 @@
+.barra {
+  --metal: color-mix(in srgb, var(--tinta) 58%, var(--superficie));
+  --ancho-percha: 6.5rem;
+  position: relative;
+}
+
+/* La luz que baja de la barra: sobre un fondo oscuro, recorta las prendas negras. */
+.barra::before {
+  content: '';
+  position: absolute;
+  inset: 0.4375rem 0 0;
+  background: radial-gradient(
+    ellipse 62% 96% at 50% 0,
+    color-mix(in srgb, var(--luz) 46%, transparent),
+    color-mix(in srgb, var(--luz) 17%, transparent) 55%,
+    transparent
+  );
+  pointer-events: none;
+}
+
+.barra::after {
+  content: '';
+  position: absolute;
+  inset: 0.1875rem 0 auto;
+  height: 0.3125rem;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--metal) 60%, white),
+    var(--metal) 45%,
+    color-mix(in srgb, var(--metal) 70%, black) 62%,
+    white 70%
+  );
+  pointer-events: none;
+}
+
+.riel {
+  position: relative;
+  /* Los ganchos pasan por delante de la barra. */
+  z-index: 1;
+  display: flex;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding: 0 var(--e3) var(--e2);
+}
+
+.riel::-webkit-scrollbar {
+  display: none;
+}
+
+.grupo {
+  flex: none;
+  display: flex;
+  transition: opacity var(--medio) var(--curva);
+}
+
+/* Centradas mientras quepan todas. */
+.grupo:first-child {
+  margin-left: auto;
+}
+
+.grupo:last-child {
+  margin-right: auto;
+}
+
+.grupo + .grupo {
+  margin-left: var(--e2);
+}
+
+.grupo[data-apagado='true'] {
+  opacity: 0.38;
+}

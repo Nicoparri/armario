@@ -2,6 +2,7 @@ import '@/pruebas/entorno';
 
 import { crearPapel } from '@/theme/papel';
 import { pintar, pulsar, texto } from '@/pruebas/pantalla';
+import { SIN_MARGENES } from './orbita';
 import { Visor } from './visor';
 
 let mockSinWebGL = false;
@@ -15,13 +16,20 @@ jest.mock('./avatar', () => ({ cargarAvatar: () => new Promise(() => {}) }));
 
 const visor = (
   <Visor
-    avatar={{ maniqui: 'maniqui.glb', cabeza: null, ocultos: [], piezas: [] }}
+    avatares={[{ maniqui: 'maniqui.glb', cabeza: null, ocultos: [], piezas: [] }]}
+    proximos={[]}
+    ambiente="estudio"
     papel={crearPapel(null, false)}
+    margenes={SIN_MARGENES}
+    pose={null}
+    quieto={false}
+    oculto={false}
     etiqueta="Vista del avatar"
-    reinicios={0}
-    sinMovimiento={false}
     siguientes={[]}
     alFallar={() => {}}
+    alFallarAmbiente={() => {}}
+    alAlejarse={() => {}}
+    alEstrenar={() => {}}
   />
 );
 

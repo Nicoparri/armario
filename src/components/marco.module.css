@@ -1,89 +1,100 @@
-/* Móvil: el avatar arriba y la sección al alcance del pulgar. */
+/* El avatar ocupa toda la pantalla; la sección y la navegación van encima. */
 .marco {
   position: fixed;
   inset: 0;
   height: 100dvh;
+  overflow: hidden;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: 'escenario' 'panel' 'nav';
-  background: var(--superficie);
+  grid-template-rows: minmax(0, 1fr) auto;
   color: var(--tinta);
 }
 
-/* Los nombres de zona son privados de esta hoja: no se pueden usar en la de cada componente. */
-.marco > section {
-  grid-area: escenario;
+.marco[data-luz='dia'] {
+  color-scheme: light;
 }
 
-.marco > nav {
-  grid-area: nav;
+.marco[data-luz='noche'] {
+  color-scheme: dark;
 }
 
-.marco > [role='status'] {
-  grid-area: escenario;
+.marco[data-quieto='true'] {
+  --rapido: 0ms;
+  --medio: 0ms;
+  --lento: 0ms;
 }
 
-/* Si no cabe todo, como con la página muy ampliada, se desplaza el panel antes que perder el avatar. */
-.marco[data-seccion='/'] {
-  grid-template-rows: minmax(9rem, 1fr) minmax(0, auto) auto;
-}
-
-/* El avatar sigue a la vista mientras se elige en el catálogo. */
-.marco[data-seccion='/ropa'] {
-  grid-template-rows: clamp(11rem, 36dvh, 21rem) minmax(0, 1fr) auto;
-}
-
-.marco[data-seccion='/outfits'],
-.marco[data-seccion='/ajustes'] {
-  grid-template-areas: 'panel' 'nav';
-  grid-template-rows: minmax(0, 1fr) auto;
-}
-
-.panel {
-  grid-area: panel;
+.seccion {
+  position: relative;
+  grid-area: 1 / 1;
   min-width: 0;
-  overflow: hidden auto;
-  overscroll-behavior: contain;
+  min-height: 0;
   padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
 
-.marco[data-seccion='/outfits'] .panel,
-.marco[data-seccion='/ajustes'] .panel {
+.marco > nav {
+  position: relative;
+  grid-area: 2 / 1;
+  background: var(--superficie);
+}
+
+/* Los mandos van abajo. Alrededor se puede tocar el avatar: cada pieza dice si se puede tocar ella. */
+.marco[data-reparto='flota'] .seccion {
+  display: grid;
+  align-content: end;
+  pointer-events: none;
+}
+
+/* Sin navegación, los mandos llegan hasta el borde de abajo. */
+.marco[data-reparto='flota']:not(:has(> nav)) .seccion {
+  grid-row: 1 / 3;
+}
+
+.marco[data-reparto='hoja'] .seccion {
+  align-self: end;
+  height: min(62dvh, 100%);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radio-hoja) var(--radio-hoja) 0 0;
+  background: var(--superficie);
+}
+
+.marco[data-reparto='pagina'] .seccion {
+  overflow: hidden auto;
+  overscroll-behavior: contain;
   padding-top: env(safe-area-inset-top);
+  background: var(--superficie);
 }
 
-.marco[data-seccion='/outfits'] > section,
-.marco[data-seccion='/ajustes'] > section {
-  display: none;
-}
-
-.marco:not([data-seccion='/']) > [role='status'] {
-  grid-area: panel;
-}
-
-/* Pantalla ancha: avatar a la izquierda siempre, y la sección a la derecha. */
+/* Pantalla ancha: una columna a la derecha y el avatar en el resto, sea cual sea la sección. */
 @media (min-width: 45rem), (min-width: 35rem) and (max-height: 30rem) {
-  .marco.marco[data-seccion] {
-    /* La muesca de la derecha no le quita sitio al panel. */
-    --ancho-panel: calc(clamp(21.5rem, 38vw, 33rem) + env(safe-area-inset-right));
-    grid-template-columns: minmax(0, 1fr) var(--ancho-panel);
+  .marco.marco[data-reparto] {
+    /* La muesca de la derecha no le quita sitio a la columna. */
+    --ancho-columna: calc(clamp(19rem, 34vw, 29rem) + env(safe-area-inset-right));
+    grid-template-columns: minmax(0, 1fr) var(--ancho-columna);
     grid-template-rows: auto minmax(0, 1fr);
-    grid-template-areas:
-      'escenario nav'
-      'escenario panel';
   }
 
-  .marco.marco[data-seccion] > section {
+  .marco.marco[data-reparto] > nav {
+    grid-area: 1 / 2;
+  }
+
+  .marco.marco[data-reparto] .seccion {
+    grid-area: 2 / 2;
     display: block;
+    align-content: normal;
+    align-self: stretch;
+    height: auto;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
+    border-radius: 0;
+    background: var(--superficie);
+    pointer-events: auto;
   }
 
-  .marco.marco[data-seccion] > [role='status'] {
-    grid-area: escenario;
-  }
-
-  .marco[data-seccion] .panel {
-    padding-top: 0;
-    padding-left: 0;
-    padding-bottom: env(safe-area-inset-bottom);
+  .marco.marco[data-reparto]:not(:has(> nav)) .seccion {
+    grid-row: 1 / 3;
+    padding-top: env(safe-area-inset-top);
   }
 }

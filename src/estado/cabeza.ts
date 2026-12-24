@@ -2,13 +2,19 @@ import { create } from 'zustand';
 
 import { borrarCabeza, guardarCabeza, leerCabeza, type ArchivoCabeza } from '@/db/avatar';
 import { pedirPersistencia } from '@/db/base';
+import { huellaDe } from '@/utils/huella';
 import { cargarModelo, olvidarModelo } from '@/viewer/modelos';
 import { DEMASIADO_GRANDE, TAMANO_MAXIMO, validarCabeza } from '@/viewer/validar-glb';
 
-/** La dirección es temporal y solo existe en este dispositivo. */
-export const useCabeza = create<{ cabeza: { nombre: string; url: string } | null }>(() => ({
-  cabeza: null,
-}));
+type Cabeza = {
+  nombre: string;
+  /** Temporal: solo existe en este dispositivo y mientras la app está abierta. */
+  url: string;
+  /** Del archivo, para saber si unas portadas se hicieron con esta. */
+  huella: string;
+};
+
+export const useCabeza = create<{ cabeza: Cabeza | null }>(() => ({ cabeza: null }));
 
 const crearUrl = (datos: ArrayBuffer) =>
   URL.createObjectURL(new Blob([datos], { type: 'model/gltf-binary' }));
@@ -18,7 +24,7 @@ function soltar(url: string) {
   URL.revokeObjectURL(url);
 }
 
-function mostrar(cabeza: { nombre: string; url: string } | null) {
+function mostrar(cabeza: Cabeza | null) {
   const anterior = useCabeza.getState().cabeza;
   useCabeza.setState({ cabeza });
   // El visor sigue usando la anterior hasta que carga la nueva.
@@ -27,7 +33,9 @@ function mostrar(cabeza: { nombre: string; url: string } | null) {
 
 export async function cargarCabeza() {
   const archivo = await leerCabeza();
-  mostrar(archivo ? { nombre: archivo.nombre, url: crearUrl(archivo.datos) } : null);
+  if (!archivo) return mostrar(null);
+  const { nombre, datos } = archivo;
+  mostrar({ nombre, url: crearUrl(datos), huella: huellaDe(datos) });
 }
 
 /** Un archivo puede cumplir el contrato y estar dañado por dentro: solo se sabe al abrirlo. */
@@ -73,7 +81,7 @@ export async function importarCabeza(archivo: File): Promise<string | null> {
     soltar(url);
     return 'No se ha podido guardar en este dispositivo. Comprueba que queda espacio libre.';
   }
-  mostrar({ nombre: guardar.nombre, url });
+  mostrar({ nombre: guardar.nombre, url, huella: huellaDe(guardar.datos) });
   pedirPersistencia();
   return null;
 }

@@ -3,15 +3,22 @@
   padding: var(--e4) var(--e4) var(--e6);
 }
 
+.pantalla > h1 {
+  display: flex;
+  align-items: center;
+  min-height: var(--toque);
+}
+
 .apartado {
   display: grid;
   justify-items: start;
   gap: var(--e3);
-  padding-top: var(--e6);
+  padding: var(--e5) 0;
 }
 
-.pantalla h1 + .apartado {
-  padding-top: var(--e5);
+/* Una puntada larga entre un apartado y otro. */
+.apartado + .apartado {
+  border-top: 2px dashed var(--linea);
 }
 
 .apartado p,
@@ -38,7 +45,7 @@
 .pasos li::before {
   content: counter(paso);
   counter-increment: paso;
-  font-weight: 600;
+  font-weight: 760;
   font-variant-numeric: tabular-nums;
 }
 
@@ -69,10 +76,4 @@
 
 .offline[data-estado='lista']::before {
   background: var(--tinta);
-}
-
-@media (min-width: 45rem), (min-width: 35rem) and (max-height: 30rem) {
-  .pantalla {
-    padding: var(--e4) var(--e5) var(--e6);
-  }
 }

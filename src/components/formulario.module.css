@@ -1,0 +1,128 @@
+.formulario {
+  display: grid;
+  gap: var(--e4);
+}
+
+/* La etiqueta que se va a coser, según se escribe. */
+.muestra {
+  display: grid;
+  place-items: center;
+  min-height: 5rem;
+  padding: var(--e3);
+  border-radius: 1px;
+  background: var(--acento);
+  color: var(--sobre-acento);
+}
+
+.campo {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.campo label {
+  font-size: var(--texto-s);
+  color: var(--tinta-suave);
+}
+
+.campo :is(input, select) {
+  width: 100%;
+  min-height: 3rem;
+  padding: 0 var(--e3);
+  border: 1px solid color-mix(in srgb, var(--tinta-suave) 85%, transparent);
+  border-radius: var(--radio-etiqueta);
+  background: var(--relieve);
+  color: inherit;
+  font-family: inherit;
+  /* Por debajo de 16 px, iOS amplía la página al escribir. */
+  font-size: max(1rem, 16px);
+}
+
+.campo select {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.campo input::placeholder {
+  color: var(--tinta-suave);
+  opacity: 1;
+}
+
+.campo :is(input, select):focus-visible {
+  outline-offset: -1px;
+}
+
+.campo input[aria-invalid='true'] {
+  border-color: var(--peligro);
+}
+
+.campo [role='alert'] {
+  font-size: var(--texto-s);
+  color: var(--peligro);
+}
+
+.conBoton {
+  display: flex;
+  gap: var(--e2);
+}
+
+.conBoton input {
+  min-width: 0;
+}
+
+.favorito {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: var(--radio-etiqueta);
+  background: var(--relieve);
+  font-size: 1.125rem;
+}
+
+.favorito[aria-pressed='true'] {
+  background: var(--acento);
+  color: var(--sobre-acento);
+}
+
+.etiquetas,
+.sugeridas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e2);
+}
+
+.etiquetas input {
+  flex: 1 1 8rem;
+  min-height: var(--toque);
+}
+
+.puesta,
+.sugeridas button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  min-height: var(--toque);
+  padding: 0 var(--e2) 0 var(--e3);
+  border-radius: var(--radio-etiqueta);
+  background: var(--acento);
+  color: var(--sobre-acento);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.puesta svg,
+.sugeridas svg {
+  font-size: 0.8125rem;
+}
+
+.sugeridas button {
+  padding: 0 var(--e3) 0 var(--e2);
+  background: var(--relieve);
+  color: inherit;
+  font-weight: 460;
+}
+
+.sugeridas button:hover {
+  background: var(--linea);
+}

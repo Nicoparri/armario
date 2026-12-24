@@ -1,0 +1,70 @@
+.rotulo {
+  position: fixed;
+  z-index: 1;
+  top: calc(env(safe-area-inset-top) + var(--e3));
+  left: calc(env(safe-area-inset-left) + var(--e3));
+  display: grid;
+  justify-items: start;
+  gap: var(--e2);
+  /* Entre sus botones se sigue pudiendo tocar el avatar. */
+  pointer-events: none;
+}
+
+.rotulo > * {
+  pointer-events: auto;
+}
+
+.tela {
+  position: relative;
+  padding: var(--e3) var(--e3) 0.5625rem;
+  border-radius: 1px;
+  background: var(--acento);
+  color: var(--sobre-acento);
+  box-shadow: 0 0.125rem 0.625rem rgb(0 0 0 / 0.22);
+  transform-origin: 0 0;
+  transition: transform var(--medio) var(--rebote);
+}
+
+/* Cuatro puntadas, una por esquina. Suelto, cuelga solo de la primera. */
+.tela[data-costura]::before {
+  --puntada: linear-gradient(90deg, transparent 0 1px, var(--sobre-acento) 1px 8px, transparent 8px);
+  content: '';
+  position: absolute;
+  inset: 0.3125rem 0.25rem;
+  background:
+    var(--puntada) 0 0 / 9px 1.5px no-repeat,
+    var(--puntada) 100% 0 / 9px 1.5px no-repeat,
+    var(--puntada) 0 100% / 9px 1.5px no-repeat,
+    var(--puntada) 100% 100% / 9px 1.5px no-repeat;
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.tela[data-costura='suelto'] {
+  transform: rotate(3.2deg);
+}
+
+.tela[data-costura='suelto']::before {
+  background: var(--puntada) 0 0 / 9px 1.5px no-repeat;
+}
+
+.tela p {
+  margin-top: 0.3125rem;
+  max-width: var(--ancho);
+  font-size: 0.75rem;
+  font-weight: 560;
+  line-height: 1.2;
+}
+
+.acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e2);
+}
+
+@media (min-width: 45rem), (min-width: 35rem) and (max-height: 30rem) {
+  .rotulo {
+    top: calc(env(safe-area-inset-top) + var(--e4));
+    left: calc(env(safe-area-inset-left) + var(--e4));
+  }
+}

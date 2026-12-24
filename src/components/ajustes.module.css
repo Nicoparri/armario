@@ -11,3 +11,23 @@
 .archivo {
   white-space: nowrap;
 }
+
+/* Dos etiquetas, una al lado de la otra: se elige una. */
+.elegir {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e2);
+}
+
+.elegir button {
+  min-height: var(--toque);
+  padding: 0 var(--e4);
+  border-radius: var(--radio-etiqueta);
+  background: var(--relieve);
+}
+
+.elegir button[aria-pressed='true'] {
+  background: var(--acento);
+  color: var(--sobre-acento);
+  font-weight: 640;
+}

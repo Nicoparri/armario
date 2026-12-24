@@ -2,10 +2,12 @@
   display: grid;
   place-items: center;
   min-height: var(--toque);
-  border-radius: var(--radio-boton);
-  font-weight: 550;
+  font-weight: 600;
   cursor: pointer;
   list-style: none;
+  text-decoration: underline;
+  text-decoration-style: dashed;
+  text-underline-offset: 0.3em;
 }
 
 .otro summary::-webkit-details-marker {

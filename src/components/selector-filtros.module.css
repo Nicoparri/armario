@@ -1,18 +1,18 @@
 .filtros {
   position: sticky;
-  z-index: 1;
+  z-index: 3;
   top: 0;
+  padding-bottom: var(--e2);
   background: var(--superficie);
 }
 
 .fila {
   display: flex;
-  gap: 0.125rem;
   overflow: auto hidden;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
   scroll-padding-inline: var(--e4);
-  padding: var(--e2) var(--e4) var(--e2) var(--e3);
+  padding: var(--e1) var(--e4) 0 var(--e2);
   /* Si no caben todos, el borde difuminado indica que la fila se desplaza. */
   mask-image: linear-gradient(to left, transparent, black var(--e4));
 }
@@ -27,8 +27,7 @@
   align-items: center;
   gap: 0.125rem;
   min-height: var(--toque);
-  padding: 0 var(--e1);
-  border-radius: var(--radio-boton);
+  padding: 0 var(--e2);
   font-size: 0.9375rem;
 }
 
@@ -43,17 +42,16 @@
 
 .filtro[data-activo='true'],
 .filtro[aria-expanded='true'] {
-  font-weight: 600;
+  font-weight: 680;
 }
 
 .filtro span {
   min-width: 1.25rem;
   margin-left: 0.125rem;
-  border-radius: var(--radio-boton);
-  background: var(--tinta);
-  color: var(--superficie);
+  background: var(--acento);
+  color: var(--sobre-acento);
   font-size: 0.75rem;
-  font-weight: 650;
+  font-weight: 700;
   line-height: 1.25rem;
 }
 
@@ -61,7 +59,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--e2);
-  padding: 0 var(--e4) var(--e3);
+  padding: var(--e1) var(--e4) var(--e2);
 }
 
 .opciones[hidden] {
@@ -73,35 +71,28 @@
   align-items: center;
   gap: var(--e2);
   min-height: var(--toque);
-  padding: 0 var(--e4);
-  border-radius: var(--radio-boton);
+  padding: 0 var(--e3);
+  border-radius: var(--radio-etiqueta);
   background: var(--relieve);
   font-size: 0.9375rem;
-  transition:
-    background-color var(--rapido) var(--curva),
-    color var(--rapido) var(--curva);
+  transition: background-color var(--rapido) var(--curva);
 }
 
 .opcion[aria-pressed='true'] {
-  background: var(--tinta);
-  color: var(--superficie);
+  background: var(--acento);
+  color: var(--sobre-acento);
+  font-weight: 640;
 }
 
+/* Un retal del muestrario, cortado con tijeras de zigzag. */
 .opcion i {
-  width: 1rem;
-  height: 1rem;
+  --diente: 0.21875rem;
+  width: 1.3125rem;
+  height: 1.3125rem;
   margin-left: calc(-1 * var(--e1));
-  border-radius: var(--radio-boton);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tinta-suave) 45%, transparent);
-}
-
-@media (min-width: 45rem), (min-width: 35rem) and (max-height: 30rem) {
-  .fila {
-    gap: var(--e2);
-    padding: var(--e2) 1.25rem;
-  }
-
-  .opciones {
-    padding: 0 var(--e5) var(--e3);
-  }
+  mask:
+    conic-gradient(from -45deg at 50% var(--diente), black 90deg, transparent 0) 0 0 /
+      calc(2 * var(--diente)) 100% repeat-x,
+    linear-gradient(black, black) center / calc(100% - 2 * var(--diente)) calc(100% - 2 * var(--diente)) no-repeat;
+  filter: drop-shadow(0 0 0.5px var(--tinta-suave));
 }

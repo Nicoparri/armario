@@ -1,14 +1,22 @@
 /** @jest-environment node */
 import 'fake-indexeddb/auto';
 
-import { CopiaNoValida, escribirCopia } from '@/db/copia';
+import { base } from '@/db/base';
+import { CopiaNoValida, escribirCopia, leerContenido } from '@/db/copia';
+import { outfit } from '@/db/outfits-de-prueba';
+import { leerPreferencias } from '@/db/preferencias';
 import { crearCabeza } from '@/viewer/glb-de-prueba';
 import { importarCabeza, useCabeza } from './cabeza';
 import { abrirCopia, exportarCopia, nombreDeCopia, restaurarCopia } from './copia';
-import { useOutfits } from './outfits';
+import { crearOutfit, useOutfits } from './outfits';
+import { cargarPortadas, guardarPortada, usePortadas } from './portadas';
+import { preferir, usePreferencias } from './preferencias';
 
 const mockCargar = jest.fn();
-jest.mock('@/viewer/modelos', () => ({ cargarModelo: () => mockCargar(), olvidarModelo: () => {} }));
+jest.mock('@/viewer/modelos', () => ({
+  cargarModelo: () => mockCargar(),
+  olvidarModelo: () => {},
+}));
 
 const archivo = (nombre: string, datos: ArrayBuffer | string) =>
   ({
@@ -17,9 +25,12 @@ const archivo = (nombre: string, datos: ArrayBuffer | string) =>
     arrayBuffer: jest.fn(async () => datos),
     text: async () => datos,
   }) as unknown as File;
+const reposar = () => new Promise((seguir) => setTimeout(seguir, 20));
 
-beforeEach(() => {
+beforeEach(async () => {
   mockCargar.mockReset().mockResolvedValue({});
+  const db = await base();
+  for (const almacen of db.objectStoreNames) await db.clear(almacen);
 });
 
 it('la copia lleva la fecha de aquí, también de madrugada', () => {
@@ -40,11 +51,56 @@ it('rechaza una copia con la cabeza dañada por dentro, antes de tocar nada', as
 it('al restaurar pide que el navegador no borre los datos', async () => {
   const persist = jest.fn(async () => true);
   Object.defineProperty(navigator, 'storage', { value: { persist }, configurable: true });
-  const fecha = '2026-01-01T10:00:00.000Z';
-  const outfit = { id: 'a', nombre: 'Uno', creado: fecha, actualizado: fecha, articulos: { calzado: 'z' } };
-  await restaurarCopia({ outfits: [outfit], cabeza: null });
-  expect(useOutfits.getState()).toEqual({ outfits: [outfit], leidos: true });
+  await restaurarCopia({ outfits: [outfit('a')], cabeza: null });
+  expect(useOutfits.getState()).toEqual({ outfits: [outfit('a')], leidos: true });
   expect(persist).toHaveBeenCalledTimes(1);
+});
+
+it('restaura una copia de la 1.0: los outfits entran sin clasificar y lo demás no cambia', async () => {
+  const { favorito, etiquetas, ambiente, ...antiguo } = outfit('de-la-1.0', { nombre: 'Antiguo' });
+  const texto = JSON.stringify({
+    formato: 'armario-copia',
+    version: 1,
+    outfits: [antiguo],
+    cabeza: null,
+  });
+  await crearOutfit('Se va', { superior: 'sudadera-nike-just-do-it' });
+  preferir({ ambiente: 'metro', movimiento: 'quieto' });
+  await restaurarCopia(await abrirCopia(archivo('copia.json', texto)));
+  expect(useOutfits.getState().outfits).toEqual([{ ...antiguo, favorito, etiquetas, ambiente }]);
+  expect(usePreferencias.getState()).toEqual({ ambiente: 'metro', movimiento: 'quieto' });
+});
+
+it('lo restaurado se ve enseguida: outfits, preferencias y las portadas que siguen valiendo', async () => {
+  const sigue = outfit('sigue', { favorito: true, etiquetas: ['boda'], ambiente: 'plaza' });
+  await restaurarCopia({ outfits: [sigue, outfit('se-va')], cabeza: null });
+  await reposar();
+  await guardarPortada('sigue', new Blob(['mía']), 'f', true);
+  await guardarPortada('se-va', new Blob(['otra']), 'f', false);
+  preferir({ ambiente: 'loft', movimiento: 'quieto' });
+  await reposar();
+  const texto = escribirCopia(await leerContenido());
+  const { sigue: portada } = usePortadas.getState().portadas;
+
+  await restaurarCopia({ outfits: [], cabeza: null, preferencias: { ambiente: 'nieve' } });
+  await reposar();
+  expect(useOutfits.getState().outfits).toEqual([]);
+  expect(usePortadas.getState().portadas).toEqual({});
+  expect(usePreferencias.getState()).toEqual({ ambiente: 'nieve', movimiento: 'quieto' });
+
+  await restaurarCopia(await abrirCopia(archivo('copia.json', texto)));
+  await reposar();
+  expect(useOutfits.getState().outfits).toEqual([sigue, outfit('se-va')]);
+  expect(usePreferencias.getState()).toEqual({ ambiente: 'loft', movimiento: 'quieto' });
+  expect(await leerPreferencias()).toEqual({ ambiente: 'loft', movimiento: 'quieto' });
+
+  // Al restaurar encima, la portada de un outfit que sigue no se vuelve a cargar.
+  await guardarPortada('sigue', new Blob(['mía']), 'f', true);
+  const antes = usePortadas.getState().portadas.sigue;
+  expect(antes?.url).not.toBe(portada?.url);
+  await restaurarCopia({ outfits: [sigue], cabeza: null });
+  await cargarPortadas();
+  expect(usePortadas.getState().portadas).toEqual({ sigue: antes });
 });
 
 it('tocar dos veces abre un solo menú Compartir y no descarga nada', async () => {

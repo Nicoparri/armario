@@ -1,22 +1,60 @@
 .pantalla {
-  padding: var(--e4) var(--e4) var(--e5);
+  padding: var(--e4) var(--e3) var(--e6);
 }
 
 .cabecera {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--e4);
+  gap: var(--e2);
+  min-height: var(--toque);
+  padding-left: var(--e1);
 }
 
-.cabecera p {
-  font-size: var(--texto-s);
-  color: var(--tinta-suave);
+.cabecera button {
+  padding-inline: var(--e3);
+}
+
+.filtros {
+  display: flex;
+  gap: var(--e2);
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  margin: var(--e3) calc(-1 * var(--e3)) 0;
+  padding: 0 var(--e3);
+}
+
+.filtros::-webkit-scrollbar {
+  display: none;
+}
+
+.filtros button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: var(--toque);
+  padding: 0 var(--e3);
+  border-radius: var(--radio-etiqueta);
+  background: var(--relieve);
+  font-size: 0.9375rem;
+}
+
+.filtros button svg {
+  font-size: 0.8125rem;
+}
+
+.filtros button[aria-pressed='true'] {
+  background: var(--acento);
+  color: var(--sobre-acento);
+  font-weight: 640;
 }
 
 .lista {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  /* Dos por fila, aunque sea en la columna de un móvil tumbado. */
+  grid-template-columns: repeat(auto-fill, minmax(min(9.5rem, 50% - var(--e3) / 2), 1fr));
   gap: var(--e5) var(--e3);
   padding-top: var(--e4);
 }
@@ -26,67 +64,89 @@
 }
 
 .abrir {
+  position: relative;
   display: grid;
   width: 100%;
   text-align: left;
 }
 
-.abrir > :first-child {
-  margin-bottom: var(--e2);
+.foto {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 3 / 4;
+  border-radius: var(--radio-etiqueta);
+  background: var(--relieve);
   transition: transform var(--medio) var(--curva);
 }
 
-.abrir:active > :first-child {
+.abrir:active .foto {
   transform: scale(0.98);
 }
 
-.carta[data-puesto='true'] .abrir > :first-child {
-  box-shadow: 0 0 0 2px var(--tinta);
+.foto img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
-.marca {
-  position: absolute;
-  /* Encima del borde de la carta, y en la esquina que las prendas dejan libre. */
-  top: -2px;
-  right: -2px;
-  display: flex;
-  align-items: center;
-  gap: var(--e1);
-  padding: var(--e1) var(--e2);
-  border-radius: 0 calc(var(--radio-papel) + 2px);
-  background: var(--tinta);
-  color: var(--superficie);
-  font-size: var(--texto-s);
-  font-weight: 550;
+/* El hilo del que se lleva puesto lo rodea. */
+.carta[data-puesto='true'] .foto {
+  outline: 2px dashed var(--tinta);
+  outline-offset: 3px;
 }
 
+/* Cosido al borde de la foto: solo tapa el suelo. */
 .nombre {
-  font-weight: 600;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-}
-
-/* Sitio para el botón de opciones: acorta las dos primeras líneas y las demás ocupan todo el ancho. */
-.nombre::before {
-  content: '';
-  float: right;
-  width: calc(var(--toque) - var(--e2));
-  /* Un poco más que una línea: basta para alcanzar la segunda sin dejar hueco si no la hay. */
-  height: 1.35em;
+  position: relative;
+  justify-self: start;
+  margin: -1.125rem 0 0 var(--e2);
+  padding: var(--e2);
+  background: var(--acento);
+  color: var(--sobre-acento);
+  box-shadow: 0 0.125rem 0.5rem rgb(0 0 0 / 0.25);
 }
 
 .detalle {
-  padding-right: var(--toque);
+  margin-top: var(--e2);
   font-size: var(--texto-s);
   color: var(--tinta-suave);
 }
 
-.carta > :last-child {
+.detalle b {
+  color: var(--tinta);
+  font-weight: 700;
+}
+
+.etiquetas {
+  font-size: var(--texto-s);
+  color: var(--tinta-suave);
+  overflow-wrap: anywhere;
+}
+
+/* Uno en cada esquina, y la cara entre los dos. */
+.mandos {
   position: absolute;
-  top: 0;
-  right: calc(-1 * var(--e2));
-  /* Alto de la foto (5/4 del ancho): queda junto al nombre, tenga una línea o dos. */
-  margin-top: 125%;
+  inset: 0 0 auto;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+/* Se pueden tocar más de lo que ocupan a la vista. */
+.mandos > button {
+  padding: 0.375rem;
+  background-clip: content-box;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  font-size: 0.875rem;
+  pointer-events: auto;
+}
+
+.mandos > [aria-pressed='true'] {
+  background-color: var(--acento);
+  color: var(--sobre-acento);
 }
 
 .vacio {
@@ -94,7 +154,7 @@
   justify-items: start;
   gap: var(--e4);
   max-width: 26rem;
-  padding-top: var(--e3);
+  padding: var(--e4) var(--e1) 0;
 }
 
 .vacio p {
@@ -103,10 +163,6 @@
 
 @media (min-width: 45rem), (min-width: 35rem) and (max-height: 30rem) {
   .pantalla {
-    padding: var(--e4) var(--e5) var(--e6);
-  }
-
-  .lista {
-    grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+    padding: var(--e4) var(--e4) var(--e6);
   }
 }
