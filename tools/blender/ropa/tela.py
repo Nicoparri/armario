@@ -321,13 +321,13 @@ def sobre(patron, x, panel, puntos):
 
 
 def pasar_a(fino, grueso, x, normales=None):
-    """Lleva la forma de una malla basta a otra más fina del mismo patrón.
+    """Lleva la forma de una malla basta, u otros valores de sus vértices, a otra más fina del mismo patrón.
 
     Los puntos de paneles que la basta no tiene quedan sin lugar (nan).
     Con las `normales` de la basta, los puntos nuevos salen de sus triángulos y la curva queda redonda.
     """
     plano, panel = fino.por_vertice()
-    salida = np.full((fino.total, 3), np.nan)
+    salida = np.full((fino.total, x.shape[1]), np.nan)
     for nombre in np.intersect1d(panel, grueso.panel):
         suyos = panel == nombre
         esquinas, pesos = _encajar(grueso, nombre, plano[suyos])

@@ -1,4 +1,4 @@
-"""Cuerpo de MakeHuman (MPFB) ajustado a unas medidas y puesto en pose A.
+"""Cuerpo de MakeHuman (MPFB) ajustado a unas medidas, en pose A y en la relajada.
 
 Trabaja con matrices de numpy: los ajustes de MPFB son sumas de desplazamientos, así que
 no hace falta que Blender recalcule la malla en cada prueba. Longitudes en metros, Z hacia
@@ -122,8 +122,9 @@ class Cuerpo:
         malla.uv_layers[0].data.foreach_get("uv", uv)
         self.uv = uv.reshape(-1, 4, 2)  # una fila por esquina de cada cara
 
-        datos = Path(LocationService.get_mpfb_data("rigs")) / "standard/weights.default.json"
-        pesos = json.loads(datos.read_text())["weights"]
+        esqueletos = Path(LocationService.get_mpfb_data("rigs")) / "standard"
+        self.huesos = json.loads((esqueletos / "rig.default.json").read_text())
+        pesos = json.loads((esqueletos / "weights.default.json").read_text())["weights"]
         self.pesos = {}
         for hueso, lista in pesos.items():
             w = np.zeros(n)
@@ -282,6 +283,93 @@ class Cuerpo:
                 w = w - self.peso(cadena[i + 1][0], letra)
             # Los vértices auxiliares de las articulaciones tienen su propio peso en MPFB.
             nuevo += w[:, None] * ((v - origen) @ giro.T + destino - v)
+
+    def relajar(self, v):
+        """De la pose A a la de alguien de pie sin hacer nada: brazos caídos, codos algo doblados y manos flojas."""
+        pose = Postura(self, v)
+        for l, letra, s in (("l", "L", 1), ("r", "R", -1)):
+            j = lambda nombre: self.articulacion(v, f"{l}-{nombre}")  # noqa: E731
+            brazo, antebrazo, mano = (np.array([s * x, y, z]) for x, y, z in (BRAZO, ANTEBRAZO, MANO))
+            pose.girar(f"clavicle.{letra}", giro([0, 1, 0], s * CAIDA_HOMBROS))
+            pose.apuntar(f"upperarm01.{letra}", j("elbow"), brazo)
+            # El antebrazo se tuerce poco a poco hacia la muñeca: la palma mira al muslo y el pulgar va delante.
+            pose.apuntar(f"lowerarm01.{letra}", j("hand"), antebrazo, s * PRONACION[0])
+            pose.girar(f"lowerarm02.{letra}", giro(antebrazo, s * PRONACION[1]))
+            nudillos = (j("finger-3-1") + j("finger-4-1")) / 2
+            pose.apuntar(f"wrist.{letra}", nudillos, mano, s * PRONACION[2])
+
+            ancho = unidad(pose.lleva(f"finger5-1.{letra}", j("finger-5-1")) - pose.lleva(f"finger2-1.{letra}", j("finger-2-1")))
+            for dedo, cierre in enumerate(CIERRE, 1):
+                for falange, grados in enumerate(cierre, 1):
+                    hueso = f"finger{dedo}-{falange}.{letra}"
+                    a, b = (pose.lleva(hueso, j(f"finger-{dedo}-{k}")) for k in (falange, falange + 1))
+                    if dedo == 1:
+                        # El pulgar se cierra hacia el índice; los demás, hacia la palma.
+                        eje = np.cross(b - a, pose.lleva(hueso, j("finger-2-2")) - a)
+                        pose.girar(hueso, giro(eje, grados))
+                        continue
+                    palma = unidad(np.cross(b - a, ancho)) * -s
+                    junta = giro(palma, s * JUNTAR[dedo - 1]) if falange == 1 else np.eye(3)
+                    pose.girar(hueso, giro(np.cross(b - a, palma), grados) @ junta)
+        return pose.aplicar()
+
+
+# Pose relajada, para el lado izquierdo: direcciones de cada tramo y grados.
+BRAZO, ANTEBRAZO, MANO = (0.205, 0.05, -0.977), (0.11, -0.25, -0.962), (0.03, -0.20, -0.98)
+CAIDA_HOMBROS = 4
+PRONACION = (3, 8, 3)
+# Por dedo, del pulgar al meñique, lo que se dobla cada falange sobre lo que ya lo está en MakeHuman.
+CIERRE = ((20, 14, 10), (-6, 16, 6), (0, 22, 8), (6, 26, 9), (11, 27, 10))
+JUNTAR = (0, -13, -3, 8, 19)
+
+
+class Postura:
+    """Giros de los huesos de MakeHuman, en los ejes del mundo y siempre de la raíz a las puntas."""
+
+    def __init__(self, cuerpo, v):
+        self.cuerpo, self.v, self.movidos = cuerpo, v, {}
+
+    def _cabeza(self, hueso):
+        lugar = self.cuerpo.huesos[hueso]["head"]
+        if lugar["strategy"] == "CUBE":
+            return self.v[self.cuerpo.grupos[lugar["cube_name"]]].mean(0)
+        return self.v[lugar["vertex_indices"] if lugar["strategy"] == "MEAN" else [lugar["vertex_index"]]].mean(0)
+
+    def _movimiento(self, hueso):
+        """El suyo o el del primero de sus antepasados que se haya movido."""
+        while hueso and hueso not in self.movidos:
+            hueso = self.cuerpo.huesos[hueso]["parent"]
+        return self.movidos[hueso] if hueso else (np.eye(3), np.zeros(3))
+
+    def lleva(self, hueso, punto):
+        """Dónde está ahora un punto que se mueve con el padre de `hueso`."""
+        m, t = self._movimiento(self.cuerpo.huesos[hueso]["parent"])
+        return m @ punto + t
+
+    def girar(self, hueso, vuelta):
+        m, t = self._movimiento(self.cuerpo.huesos[hueso]["parent"])
+        eje = self.lleva(hueso, self._cabeza(hueso))
+        self.movidos[hueso] = vuelta @ m, vuelta @ (t - eje) + eje
+
+    def apuntar(self, hueso, fin, direccion, torsion=0):
+        """Gira el hueso para que lo que va de su cabeza a `fin` siga una dirección y lo tuerce sobre ella."""
+        tramo = self.lleva(hueso, fin) - self.lleva(hueso, self._cabeza(hueso))
+        self.girar(hueso, giro(direccion, torsion) @ rotacion(unidad(tramo), unidad(direccion)))
+
+    def aplicar(self):
+        nuevo = self.v.copy()
+        for hueso, w in self.cuerpo.pesos.items():
+            m, t = self._movimiento(hueso)
+            nuevo += w[:, None] * (self.v @ m.T + t - self.v)
+        return nuevo
+
+
+def giro(eje, grados):
+    """Matriz de un giro alrededor de un eje."""
+    a = math.radians(grados)
+    x, y, z = unidad(eje)
+    k = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+    return np.eye(3) + math.sin(a) * k + (1 - math.cos(a)) * k @ k
 
 
 def rotacion(desde, hasta):

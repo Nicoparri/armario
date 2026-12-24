@@ -58,7 +58,7 @@ ENCUADRE = {
     "centro": 1.17, "alto": 0.96, "origen": 1.485,
     "detalles": [
         (0, 1.45, 0.4, 0), (0, 1.45, 0.4, 75), (0, 1.42, 0.4, 180), (0, 1.42, 0.4, 180, 50),
-        (0, 1.25, 0.34, 0), (0, 0.98, 0.36, 25), (0.4, 1.08, 0.26, 30), (-0.4, 1.08, 0.26, -150),
+        (0, 1.25, 0.34, 0), (0, 0.98, 0.36, 25), (0.28, 0.98, 0.3, 40), (-0.28, 0.98, 0.3, -140),
     ],
     "cabeza": [(0, 1.48, 0.46, *giro) for giro in ((0,), (45,), (90,), (180,), (180, 50))],
 }
@@ -68,8 +68,7 @@ ALTURA = 1.485  # a la que cae el cero del patrón
 BORDE = 0.816  # la del borde de abajo
 BRAZO = np.array([0.55, -0.835])  # hacia dónde baja, en x y z
 ENCOGE = 0.8  # las mangas empiezan estrechas para no montarse sobre los costados
-MUNECA, ANTEBRAZO = np.array([0.486, -0.028, 0.975]), np.array([-0.640, 0.090, 0.763])  # ancla y dirección al codo
-FINAL = 0.022  # de la muñeca al borde del puño: más cerca, su lado de abajo taparía el reloj
+FINAL = 0.042  # de la muñeca al borde del puño: más cerca, su lado de abajo taparía el reloj
 # Por dónde pasa la mano que baja la capucha, en y y z.
 CAMINO = [(-0.11, 1.80), (-0.02, 1.835), (0.12, 1.79), (0.24, 1.66), (0.23, 1.55), (0.19, 1.47), (0.15, 1.475)]
 AGARRE, ABERTURA = 0.23, 0.135  # largo de borde que coge a cada lado y radio con el que lo abre
@@ -242,33 +241,34 @@ def rigidez(panel, p):
     return estira, np.where(al_borde(panel, p) < JARETA, 4.0, dobla)
 
 
-def sujetar(cosido):
+def sujetar(cosido, probador):
     """Los elásticos no resbalan: el canalé se queda en la cadera y los puños, en la muñeca."""
-    plano, panel = cosido.por_vertice()
+    alto = cosido.por_vertice()[0][:, 1]
     fijos = []
-    for nombre in ("canale_delante", "canale_detras", "puno_izq", "puno_der"):
-        suyos = np.unique(cosido.caras[cosido.panel == nombre])
-        if nombre.startswith("canale"):
-            baja = np.clip((UNION - plano[suyos, 1]) / (UNION - BAJO), 0, 1)
-            fijos.append((suyos, np.array([0.0, 0, 0]), np.array([0.0, 0, 1]), BORDE + (1 - baja) * (UNION - BAJO)))
-        else:
-            baja = np.clip((UNION_PUNO - plano[suyos, 1]) / (UNION_PUNO - PUNO), 0, 1)
-            lado = np.array([1 if nombre.endswith("izq") else -1, 1, 1])
-            fijos.append((suyos, MUNECA * lado, ANTEBRAZO * lado, FINAL + (1 - baja) * (UNION_PUNO - PUNO)))
+    for tira, arriba, abajo, borde in (("canale", UNION, BAJO, BORDE), ("puno", UNION_PUNO, PUNO, FINAL)):
+        for cual in ("delante", "detras") if tira == "canale" else LADOS:
+            suyos = np.unique(cosido.caras[cosido.panel == f"{tira}_{cual}"])
+            fijos.append((suyos, cual, borde + np.clip(alto[suyos], abajo, arriba) - abajo))
 
     def ligar(x):
-        for quien, origen, eje, cuanto in fijos:
+        for quien, cual, cuanto in fijos:
+            origen, eje = np.zeros(3), np.array([0.0, 0, 1])
+            if cual in LADOS:
+                origen = probador.lugar(f"mano_{cual}")
+                eje = probador.lugar(f"antebrazo_{cual}") - origen
+                eje /= np.linalg.norm(eje)
             x[quien] += 0.03 * (cuanto - (x[quien] - origen) @ eje)[:, None] * eje
 
     return ligar
 
 
-def vestir(campo, paso=0.022):
+def vestir(probador, paso=0.022):
     """La sudadera sin capucha, puesta sobre el cuerpo."""
     cosido = patron(None, paso, con_capucha=False)
     lugar, signo = tumbar(cosido)
-    tela = Tela(cosido, colocar(cosido, lugar, campo, signo), TEJIDO, campo, rigidez=rigidez)
-    ligar = sujetar(cosido)
+    x = colocar(cosido, lugar, probador.campo, signo)
+    tela = Tela(cosido, x, TEJIDO, probador.campo, rigidez=rigidez)
+    ligar = sujetar(cosido, probador)
     tela.simular(1000, 0.001, freno=10, gravedad=0.2, hinchar=True, presion=12, velocidad=1.0, ligar=ligar)
     tela.simular(900, 0.0015, freno=3, ligar=ligar)
     return cosido, tela.x
@@ -342,11 +342,11 @@ def igualar(cosido):
     return ligar
 
 
-def encapuchar(basta, x, campo, paso=0.016):
-    """Cose la capucha, la baja y la deja caer."""
+def encapuchar(basta, x, probador, paso=0.016):
+    """Cose la capucha, la baja y la deja caer; después bajan los brazos."""
     cosido = patron(None, paso)
-    tela = Tela(cosido, levantar(cosido, pasar_a(cosido, basta, x)), TEJIDO, campo, rigidez=rigidez)
-    sujeta = sujetar(cosido)
+    tela = Tela(cosido, levantar(cosido, pasar_a(cosido, basta, x)), TEJIDO, probador.campo, rigidez=rigidez)
+    sujeta = sujetar(cosido, probador)
     tela.simular(300, 0.001, freno=10, gravedad=0.3, ligar=sujeta)
     baja, iguala = bajar(cosido, 1400), igualar(cosido)
 
@@ -358,14 +358,16 @@ def encapuchar(basta, x, campo, paso=0.016):
     # Un poco de aire dentro: sin él, según cómo roce la cara al bajar, hace un bulto a cada lado del cuello.
     tela.simular(1400, 0.001, freno=3, ligar=ligar, presion=10)
     tela.simular(600, 0.0015, freno=3, gravedad=2, ligar=ligar, presion=10).simular(800, 0.0015, freno=3, ligar=ligar)
-    return cosido, tela.x
+    pesos = probador.bajar_brazos(tela, freno=4, ligar=ligar)
+    tela.simular(800, 0.0015, freno=3, ligar=ligar)
+    return cosido, tela.x, pesos
 
 
-def simular(_, campo, paso=0.009):
-    basta, x = encapuchar(*vestir(campo), campo)
+def simular(_, probador, paso=0.009):
+    basta, x, pesos = encapuchar(*vestir(probador), probador)
     fino = patron(None, paso)
-    tela = Tela(fino, pasar_a(fino, basta, x), TEJIDO, campo, rigidez=rigidez)
-    sujeta, baja = sujetar(fino), bajar(fino)
+    tela = Tela(fino, pasar_a(fino, basta, x), TEJIDO, probador.campo, rigidez=rigidez)
+    sujeta, baja = sujetar(fino, probador), bajar(fino)
 
     def ligar(x):
         sujeta(x)
@@ -373,7 +375,7 @@ def simular(_, campo, paso=0.009):
 
     tela.simular(300, 0.0004, freno=20, gravedad=0.5, ligar=ligar)
     tela.simular(1300, 0.0007, freno=2, ligar=ligar).simular(400, 0.0007, freno=15, ligar=ligar)
-    return fino, tela.x
+    return fino, tela.x, pasar_a(fino, basta, pesos)
 
 
 def trazos(marcas):

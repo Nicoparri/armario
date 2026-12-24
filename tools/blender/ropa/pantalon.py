@@ -204,7 +204,7 @@ def nivelar(cosido, x, lineas):
     return x + sube[:, None] * [0, 0, 1]
 
 
-def simular(lineas, campo, paso=0.009):
+def simular(lineas, probador, paso=0.009):
     def ligar_de(cosido):
         plano, panel = cosido.por_vertice()
         fijos = []
@@ -224,16 +224,17 @@ def simular(lineas, campo, paso=0.009):
 
     grueso = patron(lineas, 0.024)
     lugar = cerrar(grueso.por_vertice()[0]) + [0, ENCUADRE["origen"]]
-    tela = Tela(grueso, colocar(grueso, lugar, campo), TEJIDO, campo, escala, rigidez)
+    tela = Tela(grueso, colocar(grueso, lugar, probador.campo), TEJIDO, probador.campo, escala, rigidez)
     ligar = ligar_de(grueso)
     tela.simular(900, 0.001, freno=10, gravedad=0.2, hinchar=True, presion=5, ligar=ligar)
     tela.simular(1500, 0.0015, freno=2, ligar=ligar)
+    pesos = probador.bajar_brazos(tela, pasos=20, freno=4, ligar=ligar)
     fino = patron(lineas, paso)
-    tela = Tela(fino, pasar_a(fino, grueso, tela.x), TEJIDO, campo, escala, rigidez)
+    tela = Tela(fino, pasar_a(fino, grueso, tela.x), TEJIDO, probador.campo, escala, rigidez)
     ligar = ligar_de(fino)
     tela.simular(300, 0.0004, freno=20, gravedad=0.5, ligar=ligar)
     tela.simular(1600, 0.0006, freno=2, ligar=ligar).simular(400, 0.0006, freno=15, ligar=ligar)
-    return fino, nivelar(fino, tela.x, lineas)
+    return fino, nivelar(fino, tela.x, lineas), pasar_a(fino, grueso, pesos)
 
 
 def solapa(lienzo, esquinas):

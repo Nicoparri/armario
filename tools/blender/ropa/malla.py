@@ -1,12 +1,13 @@
 """De la tela simulada a la prenda: bordes con grosor, cara interior, UV y zonas."""
 
-import json
 from dataclasses import dataclass, replace
 
 import bpy
 import numpy as np
 from cabeza.escena import material, objeto, pieza
-from cabeza.geometria import normales
+from cabeza.geometria import arbol_de, normales
+from esqueleto import de_la_app, poner
+from glb import Glb
 from piel import oclusion
 
 from .patron import distancia_a
@@ -266,59 +267,29 @@ def nodo(nombre, trozos, material_de, atlas, repetir, sueltas=()):
     return nuevo
 
 
-def exportar(ruta):
+def pesos_de_cada_nodo(archivo, x, pesos):
+    """Función que da los pesos de los puntos de un nodo: los del punto de la tela más cercano.
+
+    Puestas, la manga y el costado se tocan: ningún nodo mira los puntos que solo están en otro.
+    """
+    en = {}
+    for nombre, _, primitivas in archivo.nodos_con_malla():
+        suyos = arbol_de(np.concatenate([de_la_app(archivo.leer(p["attributes"]["POSITION"])) for p in primitivas]))
+        en[nombre] = np.array([suyos.find(p)[2] < 1e-5 for p in x])
+    tapados = ~np.any(list(en.values()), 0)
+    candidatos = {nombre: np.flatnonzero(suyos | tapados) for nombre, suyos in en.items()}
+    arboles = {nombre: arbol_de(x[quien]) for nombre, quien in candidatos.items()}
+    return lambda nombre, puntos: pesos[candidatos[nombre][[arboles[nombre].find(p)[1] for p in puntos]]]
+
+
+def exportar(ruta, donde, x, pesos):
+    """Guarda la prenda con el esqueleto: `pesos` es cuánto tira cada hueso de cada punto `x` de la tela."""
     ruta.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.export_scene.gltf(
         filepath=str(ruta), export_format="GLB", export_yup=True, export_image_format="AUTO",
         export_materials="EXPORT",
     )
-    _compactar(ruta)
-
-
-def _sin_metadatos(png):
-    """Las imágenes que Blender vuelve a guardar llevan un bloque EXIF con la resolución: el contrato no lo admite."""
-    limpio, i = png[:8], 8
-    while i < len(png):
-        fin = i + 12 + int.from_bytes(png[i : i + 4], "big")
-        if png[i + 4 : i + 8] not in (b"eXIf", b"tEXt", b"iTXt", b"zTXt", b"tIME"):
-            limpio += png[i:fin]
-        i = fin
-    return limpio
-
-
-def _compactar(ruta):
-    """Guarda las normales en 8 bits y el lugar en la textura en 16: se ve igual y cada vértice ocupa un tercio menos.
-
-    Las posiciones siguen en metros, como pide el contrato.
-    """
-    datos = ruta.read_bytes()
-    corte = 20 + int.from_bytes(datos[12:16], "little")
-    gltf, binario = json.loads(datos[20:corte]), datos[corte + 8 :]
-    trozos = [binario[t.get("byteOffset", 0) :][: t["byteLength"]] for t in gltf["bufferViews"]]
-    for atributo, tipo, codigo, tope in (("NORMAL", np.int8, 5120, 127), ("TEXCOORD_0", np.uint16, 5123, 65535)):
-        for i in {p["attributes"][atributo] for malla in gltf["meshes"] for p in malla["primitives"]}:
-            lector, k = gltf["accessors"][i], gltf["accessors"][i]["bufferView"]
-            valores = np.frombuffer(trozos[k], np.float32).reshape(lector["count"], -1)
-            corto = np.round(np.clip(valores, -1 if tope == 127 else 0, 1) * tope).astype(tipo)
-            # Cada vértice empieza en un múltiplo de cuatro bytes.
-            corto = np.pad(corto, ((0, 0), (0, -corto.shape[1] * corto.itemsize % 4 // corto.itemsize)))
-            trozos[k] = corto.tobytes()
-            lector.update(componentType=codigo, normalized=True)
-            lector.pop("min", None), lector.pop("max", None)
-            gltf["bufferViews"][k]["byteStride"] = corto.shape[1] * corto.itemsize
-    for imagen in gltf["images"]:
-        if imagen["mimeType"] == "image/png":
-            trozos[imagen["bufferView"]] = _sin_metadatos(trozos[imagen["bufferView"]])
-    binario = b""
-    for vista, trozo in zip(gltf["bufferViews"], trozos):
-        vista.update(byteOffset=len(binario), byteLength=len(trozo))
-        binario += trozo + bytes(-len(trozo) % 4)
-    gltf["buffers"][0]["byteLength"] = len(binario)
-    for clave in ("extensionsUsed", "extensionsRequired"):
-        gltf[clave] = [*gltf.get(clave, []), "KHR_mesh_quantization"]
-    texto = json.dumps(gltf, separators=(",", ":")).encode()
-    texto += b" " * (-len(texto) % 4)
-    bloques = b"".join(
-        len(bloque).to_bytes(4, "little") + tipo + bloque for tipo, bloque in ((b"JSON", texto), (b"BIN\0", binario))
-    )
-    ruta.write_bytes(datos[:8] + (12 + len(bloques)).to_bytes(4, "little") + bloques)
+    archivo = Glb(ruta)
+    poner(archivo, donde, pesos_de_cada_nodo(archivo, x, pesos))
+    archivo.compactar()
+    archivo.guardar(ruta)

@@ -1,6 +1,8 @@
 /** @jest-environment node */
 import { readFileSync } from 'node:fs';
+import { HUESOS, nodoDe } from '@/viewer/movimiento/huesos';
 import { leerGlb } from './leer-glb';
+import { pruebasDeLosOjos } from './pruebas-de-los-ojos';
 
 const RUTA = 'public/models/maniqui.glb';
 
@@ -12,16 +14,34 @@ const ZONAS = [
   'cadera',
   ...['mano', 'brazo', 'antebrazo', 'muslo', 'pierna', 'pie'].flatMap(lados),
 ];
+const OJOS = lados('ojo');
 const ANCLAS = ['anchor_gorra', 'anchor_gafas', 'anchor_muneca_izq', 'anchor_muneca_der'];
 
-/** Contrato de `docs/arquitectura.md`, apartado 4. No comprueba ni contiene medidas personales. */
+/** Contrato de `docs/arquitectura.md`, apartado 6. No comprueba ni contiene medidas personales. */
 describe('maniqui.glb', () => {
   const { gltf, json, bytes, nodo, caja, triangulos } = leerGlb(RUTA);
   const centro = (nombre: string, eje: number) => (caja(nombre).min[eje] + caja(nombre).max[eje]) / 2;
+  const esHueso = ({ name }: { name: string }) => name.startsWith('hueso_');
 
-  it('tiene exactamente las zonas y anclas del contrato', () => {
-    expect(gltf.nodes.map(({ name }) => name).sort()).toEqual([...ZONAS, ...ANCLAS].sort());
+  it('tiene exactamente las zonas, los ojos y las anclas del contrato', () => {
+    const nombres = gltf.nodes.filter((n) => !esHueso(n)).map(({ name }) => name);
+    expect(nombres.sort()).toEqual([...ZONAS, ...OJOS, ...ANCLAS].sort());
   });
+
+  it('lleva los huesos del contrato, en su orden y sin giros', () => {
+    const huesos = gltf.nodes.filter(esHueso);
+    expect(huesos.map(({ name }) => name)).toEqual(HUESOS.map(nodoDe));
+    for (const { name, rotation, scale, matrix } of huesos) {
+      expect([name, rotation, scale, matrix]).toEqual([name, ...Array(3).fill(undefined)]);
+    }
+  });
+
+  it('mueve con los huesos todo menos la cara, que es rígida', () => {
+    const conPiel = gltf.nodes.filter((n) => 'skin' in n).map(({ name }) => name);
+    expect(conPiel.sort()).toEqual(ZONAS.filter((zona) => zona !== 'cabeza').sort());
+  });
+
+  pruebasDeLosOjos(() => leerGlb(RUTA));
 
   it('no deja transformaciones pendientes en las zonas', () => {
     for (const zona of ZONAS) {
@@ -46,8 +66,14 @@ describe('maniqui.glb', () => {
     expect(centro('mano_der', 0)).toBeLessThan(0);
   });
 
-  it('está en pose A: brazos separados y hacia abajo', () => {
-    expect(caja('mano_izq').min[0]).toBeGreaterThan(caja('cadera').max[0]);
+  it('está de pie y relajado: los brazos cuelgan algo separados del cuerpo', () => {
+    // Sin giros, lo que hay del hombro a la muñeca es la suma de los dos tramos.
+    const [x, y] = [0, 1].map((eje) =>
+      ['hueso_antebrazo_izq', 'hueso_mano_izq'].reduce((suma, h) => suma + nodo(h)!.translation![eje], 0),
+    );
+    const grados = (Math.atan2(x, -y) * 180) / Math.PI;
+    expect(grados).toBeGreaterThan(5);
+    expect(grados).toBeLessThan(20);
     expect(caja('mano_izq').max[1]).toBeLessThan(centro('torso', 1));
   });
 
@@ -74,6 +100,7 @@ describe('maniqui.glb', () => {
       'piel',
       'ropa_interior',
       'ropa_interior_goma',
+      'sombra_ojos',
     ]);
     const { extras, pbrMetallicRoughness } = gltf.materials!.find(({ name }) => name === 'piel')!;
     expect(extras?.color_medio).toBe(0.75);
@@ -84,7 +111,7 @@ describe('maniqui.glb', () => {
   it('pesa poco y no lleva metadatos', () => {
     expect(bytes).toBeLessThanOrEqual(5 * 1024 * 1024);
     expect(triangulos).toBeLessThan(120_000);
-    expect(json.match(/"extras"/g)).toHaveLength(1);
+    expect(json.match(/"extras"/g)).toHaveLength(2); // el tono medio de la piel y el nombre del parpadeo
     expect(json).not.toMatch(/[A-Z]:\\\\|\/Users\//);
     expect(readFileSync(RUTA).toString('latin1')).not.toMatch(/Exif|eXIf/);
   });

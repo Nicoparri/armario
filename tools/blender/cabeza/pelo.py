@@ -1,115 +1,185 @@
-"""Pelo: un volumen con el pelo de las fotos y, encima, mechones sueltos con transparencia.
+"""Pelo: por dónde nace, cuánto abulta, hacia dónde cae y en qué mechones se reparte.
 
-La forma del peinado (grosor, largo, rizo, flequillo y color) está en `puntos.json`.
+La línea y el contorno salen de las fotos; el largo, el rizo, el flequillo y el color, de `puntos.json`. De la nuca
+no hay foto: acaba en dos puntas suaves y se desvanece en pelo corto pintado sobre la piel.
+Cómo se dibuja y se forma cada mechón está en `mechones.py`.
 """
 
 import math
+from collections import namedtuple
+from types import SimpleNamespace
 
 import numpy as np
+from esqueleto import a_la_app, de_la_app
+from glb import Glb
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-from .geometria import aristas_de, escalon
-from .imagen import a_lineal, a_srgb
-from .malla import Malla
-from .textura import Texeles, Vista, fondo_de
+from . import mechones as mk
+from .geometria import arbol_de, escalon, triangular
+from .imagen import a_lineal
+from .mechones import LLENOS, RALOS, SUELTOS, campo, punto, unitario
 
 FRENTE = -0.075  # por delante de este plano manda el nacimiento del pelo de la frente
-COLUMNAS = 8  # del atlas: 0-3 mechones normales, 4-5 interiores y oscuros, 6-7 finos
-TRAMOS = 12
 SOLAPE = 0.02  # el pelo de arriba baja un poco del borde de la gorra, para tapar la unión
+CLARO = 0.15  # cuánto se oscurece el atlas, para que el tinte de cada vértice quepa entre 0 y 1
+CUBIERTA = 0.2  # por debajo de esta parte del grosor no se distinguen mechones
+TOLERANCIA = 0.00055  # metros que se puede apartar un mechón de su curva, para gastar menos triángulos
 
+# Grosor del pelo donde no lo enseñan las fotos: hacia dónde mira la piel (de lado y hacia atrás), altura sobre
+# los ojos y milímetros. Va pegado junto a las orejas y es cada vez más corto hacia la nuca.
+GROSORES = (
+    (1.0, 0.0, 0.050, 20), (1.0, 0.0, 0.036, 12), (1.0, 0.0, 0.018, 6), (1.0, 0.0, -0.010, 4),
+    (0.8, 0.6, 0.034, 16), (0.8, 0.6, 0.014, 9), (0.8, 0.6, -0.012, 7), (0.8, 0.6, -0.040, 6),
+    (0.55, 0.84, -0.035, 17), (0.55, 0.84, -0.055, 10), (0.55, 0.84, -0.075, 6),
+    (0.0, 1.0, -0.018, 25), (0.0, 1.0, -0.035, 20), (0.0, 1.0, -0.050, 14), (0.0, 1.0, -0.065, 9), (0.0, 1.0, -0.080, 6),
+)
 
-def unitario(v):
-    return v / (np.linalg.norm(v, axis=-1, keepdims=True) + 1e-9)
+# Capas de mechones, de dentro afuera. Las parejas van del borde del pelo, donde está recortado, a su interior.
+# `largo`, `rizo` y `onda` son partes de lo que dice `puntos.json`; `alto`, del grosor del pelo; `salida`, grados.
+Capa = namedtuple(
+    "Capa", "separacion largo alto salida mechones angulos ancho radio rizo onda abre desvio columnas tramos"
+)
+CAPAS = {
+    "interior": Capa(
+        0.0120, (0.21, 0.83), 0.62, (10, 35), 2, (-0.6, 0.6), 1.5, (0.0009, 0.0024), (0.10, 0.48), (0.48, 0.92),
+        0.0040, 0.35, [*LLENOS], 10,
+    ),
+    "exterior": Capa(
+        0.0150, (0.22, 1.03), 0.86, (10, 45), 4, (-0.6, 0.6), 1.5, (0.0008, 0.0022), (0.10, 0.81), (0.48, 1.12),
+        0.0055, 0.35, [*LLENOS, *RALOS], 15,
+    ),
+    "sueltos": Capa(
+        0.0125, (0.24, 1.03), 0.95, (12, 50), 2, (0.0,), 2.0, (0.0009, 0.0026), (0.10, 0.95), (0.52, 1.20),
+        0.0085, 0.50, [*SUELTOS], 14,
+    ),
+}
+PARCHE = CAPAS["exterior"]._replace(mechones=1, ancho=1.9)  # para los huecos que dejan entre todas
 
 
 def tono_del_pelo(estilo):
-    """Color lineal del pelo, algo apagado: con la luz cálida de la app se vería anaranjado."""
+    """Color lineal del pelo, casi gris: en la app los tonos muy oscuros ganan color y se vería anaranjado."""
     tono = a_lineal(np.array(estilo["color_base"]))
-    return tono + (tono.mean() - tono) * 0.3
+    return tono + (tono.mean() - tono) * 0.65
 
 
-class Peinado:
-    def __init__(self, malla, marcas, camara_perfil, referencias, orejas):
-        self.malla, self.estilo, self.orejas = malla, marcas["peinado"], orejas
-        self.ojos = referencias["ojo_int_der"][2]
-        self.arbol = BVHTree.FromPolygons(malla.v.tolist(), malla.triangulos.tolist())
-        self.silueta = self._silueta_de_frente()
-        self.linea = np.array(
-            [self._en_la_cabeza(camara_perfil, p) for p in marcas["perfil"]["linea_pelo"]]
-        )[:, 1:]
+def unir(trozos):
+    """Varios trozos de pelo en uno."""
+    saltos = np.cumsum([0, *(len(t["v"]) for t in trozos)])
+    todo = {k: np.concatenate([t[k] for t in trozos]) for k in trozos[0]}
+    todo["cuadros"] = np.concatenate([t["cuadros"] + salto for t, salto in zip(trozos, saltos)])
+    return SimpleNamespace(**todo)
 
-    def _silueta_de_frente(self):
-        """Hasta dónde llegan la cara y las orejas a cada altura: alturas y anchos."""
-        delante = np.r_[self.malla.v[self.malla.v[:, 1] < -0.03], self.orejas]
-        alturas = np.arange(self.orejas[:, 2].min() - 0.05, self.orejas[:, 2].max(), 0.002)
-        cerca = np.abs(delante[:, 2] - alturas[:, None]) < 0.003
-        return alturas, (np.abs(delante[:, 0]) * cerca).max(1)
 
-    def _en_la_cabeza(self, camara, pixel):
+class Nacimiento:
+    """Por dónde nace el pelo: la línea marcada en la foto de perfil, llevada a la cabeza, y la de la frente."""
+
+    def __init__(self, malla, pixeles, camara, ojos):
+        self.ojos = ojos
+        arbol = BVHTree.FromPolygons(malla.v.tolist(), malla.triangulos.tolist())
+        self.linea = np.array([self._en_la_cabeza(arbol, camara, p) for p in pixeles])[:, 1:]
+
+    @staticmethod
+    def _en_la_cabeza(arbol, camara, pixel):
         origen, rayo = camara.posicion, camara.rayo(pixel)
-        choque = self.arbol.ray_cast(Vector(origen), Vector(rayo))[0]
+        choque = arbol.ray_cast(Vector(origen), Vector(rayo))[0]
         if choque is None:
             return origen + rayo * ((-0.05 - origen[0]) / rayo[0])
         return np.array(choque)
 
-    def dentro(self, p):
-        """Distancia con signo al borde del pelo: positiva donde hay pelo."""
+    def de_perfil(self, p):
+        """Distancia con signo a la línea de la foto, vista de lado: positiva donde hay pelo."""
         a, b = self.linea[:-1], self.linea[1:]
-        q = p[:, None, 1:]
+        q = p[..., None, 1:]
         t = np.clip(((q - a) * (b - a)).sum(-1) / ((b - a) ** 2).sum(-1), 0, 1)[..., None]
         d = np.linalg.norm(q - a - t * (b - a), axis=-1)
-        k = d.argmin(1)
-        tramo, v = (b - a)[k], q[:, 0] - a[k]
-        lado = tramo[:, 1] * v[:, 0] - tramo[:, 0] * v[:, 1]
-        lateral = d[np.arange(len(p)), k] * np.sign(lado)
-        return np.where(p[:, 1] < FRENTE, p[:, 2] - self.ojos - 0.062, lateral)
+        k = d.argmin(-1)
+        tramo, v = (b - a)[k], p[..., 1:] - a[k]
+        lado = tramo[..., 1] * v[..., 0] - tramo[..., 0] * v[..., 1]
+        return np.take_along_axis(d, k[..., None], -1)[..., 0] * np.sign(lado)
 
-    def zonas(self, p):
-        """Cuánto pertenece cada punto a la parte de atrás, la de arriba, el flequillo y la nuca."""
-        y, z = p[..., 1], p[..., 2] - self.ojos
-        atras = escalon(y, 0.0, 0.06)
-        arriba = escalon(z, 0.05, 0.10)
-        flequillo = escalon(-y, 0.05, 0.10) * escalon(z, 0.04, 0.07)
-        return atras, arriba, flequillo, atras * (1 - escalon(z, -0.05, 0.0))
+    def __call__(self, p):
+        """Distancia con signo al borde del pelo, con las dos puntas de la nuca."""
+        x, y = np.abs(p[..., 0]), p[..., 1]
+        puntas = 0.007 * np.exp(-((x / 0.016) ** 2)) - 0.002 * np.exp(-(((x - 0.032) / 0.012) ** 2))
+        dentro = self.de_perfil(p) - escalon(y, -0.005, 0.015) * puntas
+        return np.where(y < FRENTE, p[..., 2] - self.ojos - 0.062, dentro)
 
-    def corto(self, p, dentro):
-        """De 0 a 1: el pelo se acorta al acercarse a su borde, menos en la frente."""
-        return np.where(p[..., 1] > FRENTE, escalon(dentro, 0.0, 0.026), 1.0)
 
-    def altura(self, p, dentro):
-        e = self.estilo
-        atras, arriba, flequillo, nuca = self.zonas(p)
-        grosor = e["grosor"] + e["grosor_arriba"] * arriba + e["grosor_atras"] * atras
-        grosor = grosor + e["grosor_flequillo"] * flequillo
-        centro = 1 - escalon(np.abs(p[..., 0]), 0.035, 0.06)
-        # Más alto en el centro que en las esquinas, para que el contorno sea redondeado.
-        grosor = grosor * (1 + arriba * (0.32 - 0.62 * np.clip(np.abs(p[..., 0]) / 0.075, 0, 1) ** 2))
-        return grosor * (0.3 + 0.7 * self.corto(p, dentro)) + e["grosor_nuca"] * nuca * centro
+class Peinado:
+    """`piezas` son las del maniquí con mi cabeza: el pelo de la nuca se apoya en su cuello."""
 
-    def sobre_la_gorra(self, p):
-        """Altura sobre el borde de una gorra, que baja de la frente a la nuca."""
-        borde = np.interp(p[:, 1], [-0.13, 0.10], [self.ojos + 0.045, self.ojos - 0.005])
-        return p[:, 2] - borde
+    def __init__(self, nacimiento, piezas, orejas, marcas, camaras):
+        self.nace, self.orejas, self.estilo = nacimiento, orejas, marcas["peinado"]
+        self.ojos = ojos = nacimiento.ojos
+        self._apoyar(piezas)
+        self.piel = mk.Apoyo(self.v, triangular(self.cuadros), [-0.135, -0.225, ojos - 0.125], [0.135, 0.11, ojos + 0.195])
+        self.remolino = np.array([0.010, 0.030, ojos + 0.087])
+        self.viento, self.fase, self.sentido, self.vuelo = (
+            campo(21, 0.055), campo(22, 0.045, 2), campo(23, 0.050), campo(24, 0.045)
+        )
+        self._medir_grosores(marcas, camaras)
+        self._medir_silueta()
 
-    def bajo_la_gorra(self, volumen):
-        """El mismo volumen, aplastado contra la cabeza donde empieza la gorra."""
-        t = escalon(-self.sobre_la_gorra(self.malla.v), 0.002, SOLAPE + 0.01)[:, None]
-        return Malla(self.malla.v + (volumen.v - self.malla.v) * (0.1 + 0.9 * t), volumen.cuadros, volumen.uv)
+    # --- la cabeza -------------------------------------------------------------------------
+
+    def _apoyar(self, piezas):
+        """La piel sin orejas ni cara: en ellas no se apoya el pelo."""
+        self.v, self.n = piezas.v, piezas.n
+        cuadros = piezas.cuadros[np.isin(piezas.zona, ["cabeza", "cuello"])]
+        usados, arbol = np.unique(cuadros), arbol_de(self.orejas)
+        oreja = np.zeros(len(self.v), bool)
+        oreja[usados] = [arbol.find(p)[2] < 0.0045 for p in self.v[usados]]
+        y, z = self.v[cuadros][..., 1], self.v[cuadros][..., 2]
+        fuera = (y.max(1) < -0.10) & (z.min(1) < self.ojos + 0.03)
+        self.cuadros = cuadros[~oreja[cuadros].any(1) & ~fuera]
+
+    def _medir_grosores(self, marcas, camaras):
+        """Grosor del pelo en el contorno de las fotos, según hacia dónde mira la piel y su altura."""
+
+        def contorno(foto, eje, donde):
+            origen, rayos = camaras[foto].posicion, np.array([camaras[foto].rayo(p) for p in marcas[foto]["pelo"]])
+            return origen + rayos * ((donde - origen[eje]) / rayos[:, eje])[:, None]
+
+        perfil, frente = contorno("perfil", 0, 0.0), contorno("frente", 1, -0.03)
+        # Por debajo mandan la postura del cuello y las orejas.
+        frente = frente[(np.abs(frente[:, 0]) > 0.08) & (frente[:, 2] > self.ojos + 0.055)]
+        visto = np.r_[perfil[perfil[:, 2] > self.ojos], frente]
+        d, n = self.piel(visto)
+        otros = np.array([(s * x, y, 0, z, g / 1000) for x, y, z, g in GROSORES for s in ((1, -1) if x else (1,))])
+        self.rasgos = np.r_[np.c_[n, visto[:, 2] - self.ojos], otros[:, :4]] / [1, 1, 1, 0.055]
+        self.grosores = np.r_[d, otros[:, 4]]
+
+    def _medir_silueta(self):
+        """Hasta dónde llegan la cara y las orejas a cada altura: alturas y anchos."""
+        delante = np.r_[self.v[(self.v[:, 1] < -0.03) & (np.abs(self.v[:, 0]) < 0.1)], self.orejas]
+        alturas = np.arange(self.orejas[:, 2].min() - 0.05, self.orejas[:, 2].max(), 0.002)
+        cerca = np.abs(delante[:, 2] - alturas[:, None]) < 0.003
+        self.silueta = alturas, (np.abs(delante[:, 0]) * cerca).max(1)
 
     def pisa_la_oreja(self, puntos):
         """Si un mechón pasa por delante de la oreja o asoma por fuera de ella."""
+        if np.abs(puntos[:, 0]).max() < 0.055:
+            return False
         orejas = self.orejas[self.orejas[:, 0] * puntos[0, 0] > 0]
         d = puntos[:, None] - orejas[None]
         por_fuera = np.abs(puntos[:, None, 0]) > np.abs(orejas[None, :, 0]) - 0.001
         delante = por_fuera & ((d[..., 1:] ** 2).sum(-1) < 0.003**2)
         # Lo que se viera de frente junto a la oreja o por debajo de ella parecería flotar.
         ancho = np.interp(puntos[:, 2], *self.silueta, left=np.inf, right=np.inf)
-        # Por debajo del lóbulo basta con no asomar: ahí cubren el borde del volumen.
         margen = np.interp(puntos[:, 2] - self.orejas[:, 2].min(), [-0.008, 0.004], [-0.001, 0.003])
         asoma = np.abs(puntos[:, 0]) > ancho - margen
         return bool(delante.any() or asoma.any())
+
+    def parece_un_peine(self, puntos, sueltos):
+        """Mechones de punta y pelos sueltos sobre la frente, donde ya los hay pintados: se ven como rayas paralelas."""
+        sigue = np.diff(puntos, axis=1)
+        sube = punto(unitario(sigue), self.piel(puntos[:, 1:])[1])[..., 0]
+        if not sueltos:
+            return sube[:, len(sube[0]) // 2 :].mean(1) > 0.8
+        de_pie = (np.linalg.norm(sigue, axis=-1) * (sube > 0.75)).sum(1) > 0.008
+        en_la_frente = (puntos[..., 1] < -0.09) & (puntos[..., 2] < self.ojos + 0.056)
+        return de_pie | en_la_frente.any(1)
 
     def lejos_de_la_oreja(self, p, distancia):
         libre = np.ones(len(p), bool)
@@ -117,291 +187,327 @@ class Peinado:
             libre[i] = ((self.orejas - p[i]) ** 2).sum(1).min() > distancia**2
         return libre
 
-    # --- volumen ---------------------------------------------------------------------------
+    def sobre_la_gorra(self, p):
+        """Altura sobre el borde de una gorra, que baja de la frente a la nuca."""
+        borde = np.interp(p[..., 1], [-0.13, 0.10], [self.ojos + 0.045, self.ojos - 0.005])
+        return p[..., 2] - borde
 
-    def volumen(self):
-        """Superficie del pelo: el cuero cabelludo, levantado según el peinado."""
-        v, n = self.malla.v, self.malla.n
-        dentro = self.dentro(v)
-        # A los lados empieza más adentro: el borde del pelo ya está en la textura de la piel, y el
-        # de esta malla, que es dentado, queda sobre pelo del mismo color.
-        borde = np.where(v[:, 1] < FRENTE, 0.002, 0.010)
-        zona = (dentro > borde) & (v[:, 2] > self.ojos - 0.095) & self.lejos_de_la_oreja(v, 0.006)
-        elegidos = zona[self.malla.cuadros].all(1)
-        cuadros = self.malla.cuadros[elegidos]
-        aristas, usos = aristas_de(cuadros)
-        a, b = aristas.T
-        orilla = np.zeros(len(v), bool)
-        orilla[aristas[usos == 1]] = True
+    # --- el peinado ------------------------------------------------------------------------
 
-        sube = self.altura(v, dentro) * (0.54 - 0.08 * escalon(v[:, 1], 0.0, 0.05))
-        sube = np.where(zona, sube * escalon(dentro, borde, borde + 0.018), 0)
-        sube[orilla] = 0.0004
-        d = n * sube[:, None]
-        vecinos = np.bincount(aristas.ravel(), minlength=len(v))[:, None]
-        mueve = ~orilla & (vecinos[:, 0] > 0)
-        for _ in range(14):
-            suma = np.zeros_like(d)
-            np.add.at(suma, a, d[b])
-            np.add.at(suma, b, d[a])
-            d[mueve] = (d[mueve] + suma[mueve] / vecinos[mueve]) / 2
+    def largura(self, p, dentro):
+        """De 0, en el borde recortado, a 1. Encima de la frente el pelo es largo desde donde nace."""
+        return np.maximum(escalon(dentro, 0.0, 0.036), escalon(-p[..., 1], 0.070, 0.095))
 
-        azar = np.random.default_rng(5)
-        # Bultos del tamaño de un rizo: con un contorno liso parecería un casco.
-        ondas = zip(azar.normal(0, 250, (14, 3)), azar.uniform(0, 6, 14))
-        relieve = np.mean([np.sin(v @ w + fase) for w, fase in ondas], axis=0) * 0.012
-        nuevo = v + d + n * (relieve * escalon(sube, 0.006, 0.016))[:, None]
-        esquinas = np.repeat(elegidos, 4)
-        return Malla(nuevo, cuadros, self.malla.uv[esquinas]), v[cuadros].mean(1)
+    def altura(self, p, dentro=None):
+        """Hasta dónde llega el pelo sobre la piel."""
+        dentro = self.nace(p) if dentro is None else dentro
+        rasgo = np.concatenate([self.piel(p)[1], (p[..., 2:] - self.ojos) / 0.055], -1)
+        w = 1 / (((rasgo[..., None, :] - self.rasgos) ** 2).sum(-1) + 0.02) ** 2
+        return (w @ self.grosores) / w.sum(-1) * (0.18 + 0.82 * self.largura(p, dentro))
 
-    def textura_del_volumen(self, volumen, camaras, fotos):
-        """Pelo real de las fotos; donde no se ve, trozos copiados de otra parte."""
-        t = Texeles(volumen)
-        x, y, _ = t.p.T
-        todo = np.r_[self.malla.v, volumen.v]
-        triangulos = np.r_[self.malla.triangulos, volumen.triangulos + len(self.malla.v)]
-        reparto = {
-            "frente": (1.3, 0.01),
-            "tres_cuartos": (np.where(x < 0, 0.9, 0.05), np.where(x > 0, 0.9, 0.05)),
-            "perfil": (np.where(x < 0, 1.2, 0), np.where(x > 0, 1.2, 0)),
-        }
-        suma, total, referencia = np.zeros_like(t.p), np.zeros(len(t.p)), None
-        for nombre, camara in camaras.items():
-            fondo = fondo_de(camara, todo, triangulos)
-            minimo = 0.45 if nombre == "perfil" else 0.2
-            for reflejada in (False, True):
-                vista = Vista(camara, fotos[nombre], fondo, t, reflejada, 0.006)
-                c, brillo = vista.color, vista.color.mean(1)
-                # Solo pelo: oscuro y poco saturado. Así no se cuelan la piel ni la pared.
-                pelo = (brillo < np.where(y > -0.01, 0.045, 0.16)) & (c[:, 0] < c[:, 2] * 2.6 + 0.02)
-                ve = vista.visible & (vista.coseno > minimo) & pelo
-                de_frente = ve & (vista.coseno > 0.5)
-                medio = np.median(brillo[de_frente]) if de_frente.any() else referencia
-                referencia = medio if referencia is None else referencia
-                peso = (ve * vista.coseno**3 * reparto[nombre][int(reflejada)]) ** 4
-                suma += c * (referencia / medio) ** 0.6 * peso[:, None]
-                total += peso
-        hay = total > 1e-6
-        color = np.zeros_like(t.p)
-        color[hay] = suma[hay] / total[hay][:, None]
-        imagen = self._completar(t, color, hay)
-        # De las fotos solo sale el dibujo: sus reflejos grises y azules parecerían calvas o placas.
-        brillo = imagen.mean(-1, keepdims=True) / np.median(color[hay].mean(1))
-        return a_srgb(tono_del_pelo(self.estilo) * np.clip(brillo, 0.35, 1.5) ** 0.8 * 0.8)
+    def alto_de_la_cubierta(self, p, dentro):
+        return 0.0006 + CUBIERTA * self.altura(p, dentro) * escalon(dentro, 0.004, 0.022)
 
-    @staticmethod
-    def _completar(t, color, hay, lado=96):
-        azar = np.random.default_rng(5)
-        imagen = t.imagen(color)
-        lleno = np.zeros((t.lado, t.lado), bool)
-        lleno[t.dentro] = hay
-        falta = t.dentro & ~lleno
-        esquinas = azar.integers(0, t.lado - lado, (4000, 2))
-        muestras = [(i, j) for i, j in esquinas if lleno[i : i + lado, j : j + lado].all()][:60]
-        ventana = np.hanning(lado + 2)[1:-1]
-        ventana = (ventana[:, None] * ventana[None])[..., None] ** 4
-        suma, peso = np.zeros_like(imagen), np.zeros((t.lado, t.lado, 1), np.float32)
-        for i in range(0, t.lado - lado, lado // 3):
-            for j in range(0, t.lado - lado, lado // 3):
-                hueco = np.s_[i : i + lado, j : j + lado]
-                if muestras and falta[hueco].any():
-                    a, b = muestras[azar.integers(len(muestras))]
-                    suma[hueco] += imagen[a : a + lado, b : b + lado] * ventana
-                    peso[hueco] += ventana
-        medio, oscuro = np.median(color[hay], 0), np.percentile(color[hay], 38, axis=0)
-        copiado = np.where(peso > 1e-6, suma / np.maximum(peso, 1e-6), medio)
-        imagen = np.where(lleno[..., None], imagen, copiado)
-        # Por detrás ninguna foto enseña el pelo: tono oscuro uniforme con su mismo relieve.
-        y = t.p[:, 1]
-        detras = np.maximum(escalon(y, 0.015, 0.045), ~hay * escalon(y, -0.03, 0.0))
-        detras = t.imagen(detras)[..., None]
-        relieve = np.clip(imagen.mean(-1, keepdims=True) / oscuro.mean(), 0, 1.6)
-        return imagen * (1 - detras) + oscuro * (0.55 + 0.45 * relieve) * detras
+    def rumbo(self, p, n):
+        """Hacia dónde cae el pelo: del remolino de la coronilla hacia fuera, y en la nuca, abajo y al centro."""
+        d = p - self.remolino
+        d = d - punto(d, n) * n
+        r = np.linalg.norm(d, axis=-1, keepdims=True)
+        radial = d / (r + 1e-6)
+        giro = 0.9 * np.exp(-((r / 0.028) ** 2))
+        radial = radial * np.cos(giro) + np.cross(n, radial) * np.sin(giro)
+        x, y, z = p[..., :1], p[..., 1:2], p[..., 2:] - self.ojos
+        atras = escalon(y, -0.035, 0.012)
+        baja = escalon(r, 0.015, 0.065) * atras
+        nuca = 1 - escalon(z, -0.045, 0.0)
+        lado = escalon(np.abs(x), 0.035, 0.07)
+        cae = np.concatenate([-x / 0.045 * 0.30 * nuca, 0.30 * lado, -np.ones_like(r)], -1)
+        f = radial * (1 - 0.75 * baja) + cae * baja
+        f = f + (1 - atras) * lado * (1 - escalon(z, 0.06, 0.10)) * [0, -0.15, -0.45]
+        frente = escalon(-y, 0.080, 0.120) * (1 - lado * 0.5)
+        f = f * (1 - 0.8 * frente) + frente * np.concatenate([x * 5, -np.ones_like(x), -0.45 * np.ones_like(x)], -1)
+        return unitario(f - punto(f, n) * n)
+
+    def zona(self, p, dentro, margen=0.0):
+        """Dónde nacen los mechones."""
+        frente = p[..., 2] - self.ojos > self.estilo["nacimiento_frente"] - 0.012 * (p[..., 0] / 0.05) ** 2 - margen
+        return np.where(p[..., 1] < FRENTE, frente, dentro > 0.002 - margen) & self.lejos_de_la_oreja(p, 0.004)
+
+    def coronilla(self, p):
+        """1 en el centro del remolino. Allí los mechones salen a todos lados y se cruzan: si no, quedaría un hueco."""
+        return np.exp(-(((p - self.remolino) ** 2).sum(-1)) / 0.026**2)
 
     # --- mechones --------------------------------------------------------------------------
 
-    def atlas(self, ancho=2048, alto=1024):
-        """Dibuja los mechones, de la raíz (arriba) a la punta. Devuelve color y opacidad."""
-        azar = np.random.default_rng(7)
-        base, claro = np.array(self.estilo["color_base"]), np.array(self.estilo["color_claro"])
-        claro = claro + (claro.mean() - claro) * 0.35  # con la luz cálida de la app se verían naranjas
-        w, t = ancho // COLUMNAS, np.arange(alto) / alto
-        color = np.tile((base * 0.8).astype(np.float32), (alto, ancho, 1))
-        opaco = np.zeros((alto, ancho), np.float32)
-        for columna in range(COLUMNAS):
-            fino, oscuro = columna >= 6, columna in (4, 5)
-            brillo = (1.3, 1.0, 0.8, 0.62, 0.4, 0.4, 1.0, 0.7)[columna]
-            puntas = azar.uniform(0.15, 0.85, 2 if fino else 4)
-            hueco = np.s_[:, columna * w : (columna + 1) * w]
-            for _ in range(5 if fino else 20):
-                sale = np.clip(azar.normal(0.5, 0.21), 0.07, 0.93)
-                llega = azar.choice(puntas) + azar.normal(0, 0.05)
-                fin = azar.uniform(0.8, 1) if fino else azar.uniform(0.55, 1)
-                onda = 0.035 * np.sin(t * azar.uniform(4, 9) + azar.uniform(0, 6.3)) * t
-                x = np.clip(sale + (llega - sale) * t**1.6 * 0.85 + onda, 0.04, 0.96) * w
-                grueso = azar.uniform(1.8, 3.0 if fino else 4.6) * (1 - 0.75 * escalon(t, fin - 0.35, fin))
-                tono = base * (0.7 if oscuro else 1.0)
-                tono = tono + (claro - base) * np.clip(azar.beta(1.1, 2.8) * brillo, 0, 1)
-                luz = (0.55 + 0.45 * escalon(t, 0, 0.35)) * azar.uniform(0.85, 1.15)
-                d = np.abs(np.arange(w) + 0.5 - x[:, None]) / grueso[:, None]
-                m = np.clip(1.6 - 1.6 * d, 0, 1) * (t < fin)[:, None]
-                pintado = tono * (luz[:, None] * (1 - 0.35 * np.clip(d, 0, 1) ** 2))[..., None]
-                color[hueco] = color[hueco] * (1 - m[..., None]) + pintado * m[..., None]
-                opaco[hueco] = np.maximum(opaco[hueco], m)
-        return color, opaco
-
-    def _raices(self, azar, cuantas):
-        m = self.malla
-        centros = m.v[m.triangulos].mean(1)
-        frente = self.ojos + self.estilo["nacimiento_frente"] - 0.010 * (centros[:, 0] / 0.05) ** 2
-        # Encima de la oreja el pelo va rapado y lo pone la textura de la piel.
-        lateral = self.dentro(centros) > np.where(centros[:, 1] < 0.0, 0.010, 0.004)
-        vale = np.where(centros[:, 1] < FRENTE, centros[:, 2] > frente, lateral)
-        vale &= (centros[:, 2] > self.ojos - 0.09) & self.lejos_de_la_oreja(centros, 0.005)
-        a, b, c = (m.v[m.triangulos[:, i]] for i in range(3))
-        area = np.linalg.norm(np.cross(b - a, c - a), axis=1) * vale
-        _, _, flequillo, nuca = self.zonas(centros)
-        area *= 1 + flequillo + nuca  # más mechones en los bordes que se ven sueltos
-        t = azar.choice(len(area), cuantas * 9, p=area / area.sum())
-        u = azar.random((len(t), 2))
+    def _sembrar(self, vale, cuantos, azar):
+        """Puntos al azar en los triángulos cuyo centro `vale`, y su distancia al borde del pelo."""
+        t = triangular(self.cuadros)
+        a, b, c = (self.v[t[:, i]] for i in range(3))
+        centros = (a + b + c) / 3
+        area = np.linalg.norm(np.cross(b - a, c - a), axis=1) * vale(centros, self.nace(centros))
+        t, u = azar.choice(len(area), cuantos, p=area / area.sum()), azar.random((cuantos, 2))
         u = np.where(u.sum(1, keepdims=True) > 1, 1 - u, u)
-        puntos = a[t] + (b - a)[t] * u[:, :1] + (c - a)[t] * u[:, 1:]
+        p = a[t] + (b - a)[t] * u[:, :1] + (c - a)[t] * u[:, 1:]
+        return p, self.nace(p)
 
-        # Reparto homogéneo: se descartan las que caen demasiado juntas.
-        elegidas, separacion = [], 0.011
-        for i, p in enumerate(puntos):
-            if len(elegidas) >= cuantas:
-                break
-            ralo = p[1] < 0.012 and p[2] > self.ojos - 0.01 and azar.random() < 0.4
-            if not ralo:
-                if not elegidas or ((puntos[elegidas] - p) ** 2).sum(1).min() > separacion**2:
-                    elegidas.append(i)
-            if i % (3 * cuantas) == 3 * cuantas - 1:
-                separacion *= 0.72
-        return puntos[elegidas]
+    def raices(self, separacion, azar):
+        """Sitios donde nacen los mechones, más juntos hacia el borde, donde son más finos."""
+        p, dentro = self._sembrar(lambda p, d: self.zona(p, d, 0.004), 18_000, azar)
+        # En la nuca, bajo la cubierta: más abajo se vería de dónde sale cada mechón.
+        vale = self.zona(p, dentro) & (dentro > 0.010 * escalon(p[:, 1], -0.045, -0.020))
+        p, dentro = p[vale], dentro[vale]
+        radio = separacion * (0.55 + 0.45 * self.largura(p, dentro)) * (1 - 0.4 * self.coronilla(p))
+        i = mk.repartir(p, radio, azar)
+        return p[i], dentro[i]
 
-    def _normal(self, p):
-        """Punto más cercano del cuero cabelludo y su normal hacia fuera."""
-        punto, normal, *_ = self.arbol.find_nearest(Vector(p))
-        punto, normal = np.array(punto), np.array(normal)
-        return punto, normal * (1 if normal @ (punto - self.centro) > 0 else -1)
+    def huecos(self, trozos, azar):
+        """Raíces para tapar los sitios por los que no pasa ningún mechón, donde se vería la cubierta."""
+        pelo = unir(trozos)
+        arbol = BVHTree.FromPolygons(pelo.v.tolist(), pelo.cuadros.tolist())
+        p, dentro = self._sembrar(lambda p, d: self.zona(p, d) & (d > 0.012), 5000, azar)
+        _, n = self.piel(p)
+        sale, libre = p + n * self.alto_de_la_cubierta(p, dentro)[:, None], np.zeros(len(p))
+        for _ in range(5):
+            rayos = unitario(n + azar.normal(0, 0.35, p.shape))
+            libre += [arbol.ray_cast(a, b, 0.06)[0] is None for a, b in zip(sale.tolist(), rayos.tolist())]
+        p, n = p[libre >= 3], n[libre >= 3]
+        i = mk.repartir(p, np.full(len(p), 0.007), azar)
+        raiz = p[i] - self.rumbo(p[i], n[i]) * 0.010
+        d, n = self.piel(raiz)
+        raiz = raiz - n * d[:, None]
+        return raiz, self.nace(raiz)
 
-    def _peinar(self, raiz, rumbo, largo, alto, nuca):
-        """Recorre un mechón desde la raíz, a la altura que le toca sobre la cabeza."""
-        p, puntos, fuera, avance = raiz, [], [], []
-        for s in np.linspace(0, 1, TRAMOS + 1):
-            suelo, normal = self._normal(p)
-            d = p - suelo
-            sobre = np.linalg.norm(d) * (1 if d @ normal > 0 else -1)
-            if sobre > 0.002:
-                normal = unitario(d / abs(sobre) + normal)
-            meta = alto * escalon(s, 0, 0.35) * (1 - 0.35 * escalon(s, 0.45, 1) * (1 - 0.6 * nuca))
-            paso = unitario(rumbo - (rumbo @ normal) * normal)
-            paso = unitario(paso + normal * np.clip((meta - sobre) / 0.007, -0.9, 1.6))
+    def guias(self, raiz, largo, alto, salida, desvio, punta, pasos=24, dobla=0.010):
+        """Recorre todos los mechones a la vez, de la raíz a la punta, a la altura que les toca."""
+        _, n = self.piel(raiz)
+        c, s = np.cos(desvio)[:, None], np.sin(desvio)[:, None]
+
+        def rumbo(p, n):
+            f = self.rumbo(p, n)
+            return f * c + np.cross(n, f) * s
+
+        T = unitario(rumbo(raiz, n) * np.cos(salida)[:, None] + n * np.sin(salida)[:, None])
+        p, paso = raiz, (largo / pasos)[:, None]
+        puntos, fuera = [p], [n]
+        for u in np.arange(1, pasos + 1) / pasos:
+            d, n = self.piel(p)
+            meta = alto * self.altura(p) * mk.tramo(u, [0.0, 0.8, 1.0, 1.0]) * (1 + (punta - 1) * escalon(u, 0.5, 1.0))
+            quiere = unitario(rumbo(p, n) + n * np.clip((meta - d) / 0.012, -1.0, 1.3)[:, None])
+            T = unitario(T + (quiere - T) * np.minimum(1, paso / dobla))
+            p = p + T * paso
             puntos.append(p)
-            fuera.append(normal)
-            avance.append(paso)
-            p = p + paso * largo / TRAMOS
-            rumbo = rumbo + [0, 0, -0.07]
-        curvas = np.array([puntos, fuera, avance])
-        for _ in range(3):  # sin codos entre un tramo y el siguiente
-            curvas[:, 1:-1] = (curvas[:, :-2] + 2 * curvas[:, 1:-1] + curvas[:, 2:]) / 4
-        return curvas
+            fuera.append(self.piel(p)[1])
+        return np.stack(puntos, 1), np.stack(fuera, 1)
 
-    def _viento(self, p):
-        """Desvío que cambia despacio de un sitio a otro, para que los mechones vecinos vayan juntos."""
-        ondas = np.random.default_rng(11).normal(0, 95, (3, 5, 3))
-        fases = np.random.default_rng(12).uniform(0, 6.3, (3, 5))
-        return np.sin(ondas @ p + fases).sum(1) / 1.6
+    def recortar(self, puntos, azar, suelto):
+        """Parte de cada guía que se puede usar sin que cuelgue por debajo del borde del pelo.
 
-    def _rumbo(self, azar, raiz, remolino, atras, arriba, flequillo):
-        """Hacia dónde cae: desde el remolino de la coronilla hacia fuera."""
-        if flequillo > 0.3:
-            desvio = 0.25 + 0.5 * self._viento(raiz)[0] + azar.normal(0, 0.15)
-            return np.array([desvio + raiz[0] * 4, -1, -0.45])
-        d = raiz - remolino
-        if math.hypot(d[0], d[1]) < 0.03 and raiz[2] > self.ojos + 0.07:
-            giro = azar.uniform(0, 2 * math.pi)
-            return np.array([math.cos(giro), math.sin(giro) - 0.4, 0])
-        d = unitario(d + [0, -0.05 * arriba * (1 - atras), 0])
-        desvio = 0.42 * self._viento(raiz) + azar.normal(0, 0.12, 3)
-        return d + [desvio[0], desvio[1], -0.35 * (1 - arriba)]
-
-    def mechones(self, cuantos=870, tiras=4):
-        """Mechones de varias tiras que se juntan hacia la punta.
-
-        Devuelve vértices, uv y normales por vértice, cuadros y raíz de cada cuadro.
+        Cada mechón acaba a una altura, y los vecinos, a alturas parecidas: cortados todos en el borde, este
+        sería una línea.
         """
-        azar, e = np.random.default_rng(7), self.estilo
-        self.centro = np.array([0, -0.03, self.ojos + 0.03])
-        remolino = np.array([0.008, 0.045, self.malla.v[:, 2].max() - 0.012])
-        raices = self._raices(azar, cuantos)
-        distancias = self.dentro(raices)
-        s = np.linspace(0, 1, TRAMOS + 1)
-        vertices, uv, normales_, usadas = [], [], [], []
-        for i, raiz in enumerate(raices):
-            capa = 0.62 + 0.38 * (i % 10) / 9  # más bajos quedarían dentro del volumen
-            atras, arriba, flequillo, nuca = self.zonas(raiz)
-            corto = float(self.corto(raiz, distancias[i]))
-            largo = e["largo"] + e["largo_arriba"] * arriba + 0.004 * (atras + flequillo)
-            largo *= (0.35 + 0.65 * corto) * azar.uniform(0.85, 1.2) * (1 + 0.5 * nuca)
-            alto = 0.003 + (self.altura(raiz, distancias[i]) - 0.003) * capa**0.8
-            rumbo = self._rumbo(azar, raiz, remolino, atras, arriba, flequillo)
-            # El flequillo no baja de una altura distinta para cada mechón.
-            limite = self.ojos + azar.triangular(*e["flequillo"]) if raiz[1] < -0.06 else -np.inf
-            salida = raiz - self._normal(raiz)[1] * 0.001
-            for _ in range(6):
-                guia, fuera, avance = self._peinar(salida, rumbo, largo, alto, nuca)
-                if guia[-1][2] > limite:
-                    break
-                largo *= 0.84
+        y = puntos[:, 0, 1]
+        donde = [-0.15, -0.10, -0.07, -0.045, -0.01, 0.02]
+        menos = np.interp(y, donde, [0.006, 0.004, 0.004, 0.004, 0.012, 0.022])
+        mas = np.interp(y, donde, [0.022, 0.008, 0.002, 0.002, 0.005, 0.010])
+        cual = np.clip(0.5 + 0.34 * self.fase(puntos[:, 0])[:, 1] + azar.normal(0, 0.18, len(y)), 0, 1)
+        cuelga = -self.nace.de_perfil(puntos) > (-menos + (menos + mas * suelto) * cual)[:, None]
+        cuelga[:, :4] = False
+        return np.where(cuelga.any(1), cuelga.argmax(1), puntos.shape[1] - 1) / (puntos.shape[1] - 1)
 
-            fase0, sentido = azar.uniform(0, 2 * math.pi), azar.choice([-1, 1])
-            # Con menos de seis tramos por vuelta, el rizo saldría anguloso.
-            onda = max(azar.uniform(*e["onda"]), 6 * largo / TRAMOS)
-            rizo = azar.uniform(*e["rizo"]) * (0.35 + 0.65 * corto)
-            lado0 = unitario(np.cross(avance[0], fuera[0]))
-            for j in range(tiras):
-                # Cada tira nace alrededor de la guía, la sigue y acaba casi en el mismo punto.
-                giro, radio = azar.uniform(0, 2 * math.pi), 0.0075 * math.sqrt(azar.random())
-                desvio = lado0 * math.cos(giro) * radio + avance[0] * math.sin(giro) * radio
-                desvio = desvio + fuera[0] * azar.normal(0, 0.0008)
-                acorta = azar.uniform(0.78, 1.0)
-                puntos, hacia, sigue = (
-                    np.stack([np.interp(s * acorta, s, c) for c in curva.T], 1)
-                    for curva in (guia, fuera, avance)
-                )
-                fase = fase0 + azar.normal(0, 0.35) + sentido * s * acorta * largo / onda * 2 * math.pi
-                abre = rizo * azar.uniform(0.8, 1.2) * escalon(s, 0.1, 0.7) * (1 + s / 2)
-                lado = unitario(np.cross(sigue, hacia))
-                puntos = puntos + desvio * (1 - 0.62 * escalon(s, 0, 1))[:, None]
-                puntos += lado * (abre * np.cos(fase))[:, None]
-                puntos += hacia * (np.maximum(abre * np.sin(fase), -0.4 * alto) * 0.45)[:, None]
-                lejos = max(np.linalg.norm(q - self._normal(q)[0]) for q in puntos[[5, 8, -1]])
-                if lejos > alto + 0.011 and nuca < 0.5 or self.pisa_la_oreja(puntos):
-                    continue
-                usadas.append(raiz)
-                sigue = unitario(np.gradient(puntos, axis=0))
-                lado = unitario(np.cross(sigue, hacia))
-                tuerce = (0.35 * np.sin(fase + 1) + azar.normal(0, 0.3))[:, None]
-                lado = lado * np.cos(tuerce) + np.cross(sigue, lado) * np.sin(tuerce)
+    def capa(self, c, semilla, donde=None):
+        """Los mechones de una capa. Nacen en las raíces de `donde` o, si no se dicen, repartidos por la cabeza."""
+        e, azar, sueltos = self.estilo, np.random.default_rng(semilla), c.columnas[0] in SUELTOS
+        raiz, dentro = donde or self.raices(c.separacion, azar)
+        C, lleno, grueso = len(raiz), self.largura(raiz, dentro), self.altura(raiz, dentro)
+        entre = lambda par: np.interp(lleno, [0, 1], par)  # noqa: E731
+        metros = entre(c.largo) * e["largo"] * azar.uniform(0.82, 1.15, C)
+        alto = c.alto * azar.uniform(0.88, 1.10, C)
+        desvio = c.desvio * self.viento(raiz)[:, 0] + azar.normal(0, 0.15, C) + azar.normal(0, 1.5, C) * self.coronilla(raiz)
+        salida = np.radians(entre(c.salida)) + azar.normal(0, 0.1, C)
+        # Por detrás, a la altura de las orejas, algunas puntas se vuelven hacia fuera, como en la foto de perfil.
+        z = raiz[:, 2] - self.ojos
+        vuelan = escalon(raiz[:, 1], -0.01, 0.02) * escalon(z, -0.055, -0.03) * (1 - escalon(z, 0.0, 0.03))
+        punta = azar.uniform(0.6, 1.25, C) + 0.9 * vuelan * np.clip(self.vuelo(raiz)[:, 0], 0, 1.2)
+        puntos, fuera = self.guias(raiz, metros, alto, salida, desvio, punta)
+        parte = self.recortar(puntos, azar, 1.4 if sueltos else 1.0)
 
-                if j == tiras - 1 and capa > 0.7:  # pelos sueltos
-                    columna, ancho = azar.integers(6, 8), azar.uniform(0.003, 0.006)
-                else:
-                    claro = azar.random() < 0.38
-                    columna = azar.integers(4, 6) if capa < 0.68 else azar.integers(0, 2) + 2 * (not claro)
-                    ancho = azar.uniform(0.0028, 0.0050)
-                ancho *= (1 - 0.55 * escalon(s, 0.35, 1)) * (0.6 + 0.4 * corto)
-                borde = lado * ancho[:, None]
-                cara = np.cross(lado, sigue)
-                cara *= np.sign((cara * hacia).sum(1))[:, None]
-                vertices.append(np.stack([puntos - borde, puntos + borde], 1).reshape(-1, 3))
-                normales_.append(np.repeat(unitario(hacia * 0.65 + cara * 0.35), 2, axis=0))
-                x = (columna + np.array([0.02, 0.98])) / COLUMNAS
-                uv.append(np.c_[np.tile(x, TRAMOS + 1), 0.995 - np.repeat(s, 2) * 0.985])
-        inicio = np.arange(len(usadas))[:, None] * 2 * (TRAMOS + 1) + np.arange(TRAMOS) * 2
-        cuadros = inicio.reshape(-1, 1) + [0, 1, 3, 2]
-        raiz_de_cada_cuadro = np.repeat(usadas, TRAMOS, axis=0)
-        piezas = (np.concatenate(x) for x in (vertices, uv, normales_))
-        return (*piezas, cuadros, raiz_de_cada_cuadro)
+        g = np.repeat(np.arange(C), c.mechones)
+        M, junto = len(g), c.abre * (0.4 + 0.6 * lleno)[g]
+        eje = mk.ondular(puntos, fuera, dict(
+            guia=g, a=azar.normal(0, 1, M) * junto, b=azar.normal(0, 0.5, M) * junto,
+            parte=parte[g] * azar.uniform(0.80, 1.0, M), metros=metros[g],
+            fase=(math.pi * self.fase(raiz)[:, 0])[g] + azar.normal(0, 0.45, M),
+            sentido=np.where(self.sentido(raiz)[:, 0] + azar.normal(0, 0.5, C) > 0, 1, -1)[g],
+            # Con menos tramos por vuelta, el rizo saldría anguloso.
+            onda=np.maximum(
+                (entre(c.onda) * e["onda"][0] * azar.uniform(0.8, 1.2, C))[g] * azar.uniform(0.92, 1.08, M),
+                6.5 * (metros * parte)[g] / c.tramos,
+            ),
+            rizo=(entre(c.rizo) * e["rizo"][1] * azar.uniform(0.6, 1.2, C) * np.clip(grueso / 0.03, 0.3, 1.2))[g]
+            * azar.uniform(0.8, 1.2, M),
+        ), c.tramos)
+        d, n = self.piel(eje)
+        # Nunca por debajo de la piel.
+        minimo = np.minimum(0.004, 0.12 * alto * grueso)[g, None] * np.minimum(1, np.linspace(0, 5, c.tramos + 1))
+        eje = eje + n * np.maximum(minimo - d, 0)[..., None]
+        for _ in range(2):
+            eje[:, 1:-1] = (eje[:, :-2] + 2 * eje[:, 1:-1] + eje[:, 2:]) / 4
+        t = mk.tiras(
+            eje, self.piel(eje)[1], entre(c.radio)[g] * azar.uniform(0.75, 1.25, M), c.angulos, c.ancho, c.columnas, azar
+        )
+        # Fuera los que se doblan sobre sí mismos, los que se quedan en nada y los que pisan las orejas.
+        sigue = np.diff(eje, axis=1)
+        recto = punto(unitario(sigue[:, :-1]), unitario(sigue[:, 1:]))[..., 0].min(1) > 0.6
+        vale = (recto & (np.linalg.norm(sigue, axis=-1).sum(1) > 0.006))[t["mechon"]]
+        vale &= [not self.pisa_la_oreja(p) for p in t["centro"]]
+        vale &= ~self.parece_un_peine(t["centro"], sueltos)
+        brillo = azar.lognormal(0, 0.17, M)[t["mechon"]] * azar.lognormal(0, 0.10, len(vale))
+        t = {k: x[vale] for k, x in t.items()}
+
+        fina = 0.6 if sueltos else 1  # en los pelos sueltos se ven las esquinas
+        s, trozo = np.linspace(0, 1, c.tramos + 1), mk.malla_de_tiras(t, azar, TOLERANCIA * fina)
+        tapada, tira = self.sobre_la_gorra(raiz[g][t["mechon"]]) > -SOLAPE, trozo.pop("tira")
+        return trozo | {
+            # Más oscuro en la raíz y más claro en la punta, que ha visto más sol.
+            "brillo": np.repeat(brillo[vale][:, None] * (0.6 + 0.4 * escalon(s, 0, 0.35)) * (1 + 0.25 * s**2), 2, 1).ravel(),
+            "tapada": tapada[tira], "orden": self.piel(t["centro"])[0].mean(1)[tira], "fijo": np.zeros(len(tira), bool),
+        }
+
+    # --- lo de debajo ----------------------------------------------------------------------
+
+    def _lamina(self, v, n, lado, uv, cuadros, brillo, tapada, orden):
+        """Un trozo de superficie con los mismos datos que las tiras."""
+        C = len(cuadros)
+        return {
+            "v": v, "n": n, "lado": lado, "uv": uv, "area": np.zeros(len(v)), "cuadros": cuadros,
+            "brillo": np.full(len(v), brillo), "tapada": np.full(C, tapada), "orden": np.full(C, orden),
+            "fijo": np.ones(C, bool),
+        }
+
+    def cubierta(self, tapada, azar):
+        """El pelo que hay entre la piel y los mechones: cada cuadro lleva un trozo del dibujo, según cae.
+
+        La parte que se queda al ponerse una gorra se aplasta contra la cabeza donde esta empieza.
+        """
+        dentro, sobre = self.nace(self.v), self.sobre_la_gorra(self.v)
+        vale = self.zona(self.v, dentro) & (dentro > 0.006)
+        medio = sobre[self.cuadros].mean(1)
+        cuadros = self.cuadros[vale[self.cuadros].all(1) & ((medio > -SOLAPE - 0.012) if tapada else (medio < 0.01))]
+        alto = self.alto_de_la_cubierta(self.v, dentro)
+        if not tapada:
+            alto = alto * (0.1 + 0.9 * escalon(-sobre, 0.002, SOLAPE + 0.01))
+        p, n = (self.v + self.n * alto[:, None])[cuadros], self.n[cuadros]
+        centro, m = p.mean(1), unitario(n.mean(1))
+        f = self.rumbo(self.v[cuadros].mean(1), m)
+        lado, d = np.cross(m, f), p - centro[:, None]
+        x, y = (d * lado[:, None]).sum(-1) / 0.012, (d * f[:, None]).sum(-1) / 0.050
+        columna, sitio = azar.choice(LLENOS, len(p))[:, None], azar.uniform(0.2, 0.55, len(p))[:, None]
+        uv = np.stack([(columna + 0.5 + np.clip(x, -0.2, 0.2)) / mk.COLUMNAS, 1 - (sitio + y) * mk.LARGO / mk.ALTO], -1)
+        return self._lamina(
+            p.reshape(-1, 3), n.reshape(-1, 3), np.repeat(lado, 4, 0), uv.reshape(-1, 2),
+            np.arange(len(p) * 4).reshape(-1, 4), 0.42, tapada, -1.0,
+        )
+
+    def _en_el_dibujo(self, p, dentro=None):
+        """Sitio de un punto en el dibujo de la nuca: su giro alrededor del cuello y su distancia al borde."""
+        giro = np.arctan2(p[..., 0], p[..., 1] + 0.045) / math.radians(210)
+        return 0.5 + giro, np.clip((0.018 - (self.nace(p) if dentro is None else dentro)) / 0.036, 0.02, 0.99)
+
+    def degradado(self):
+        """La piel del borde de atrás, apenas levantada: lleva pintado el pelo más corto."""
+        dentro = self.nace(self.v)
+        vale = (self.v[:, 1] > -0.046) & (dentro < 0.030)
+        cuadros = self.cuadros[vale[self.cuadros].all(1) & (dentro[self.cuadros].max(1) > -0.018)]
+        usados, cuadros = np.unique(cuadros, return_inverse=True)
+        v, n = self.v[usados], self.n[usados]
+        x, y = self._en_el_dibujo(v, dentro[usados])
+        filas = mk.NUCA.stop - mk.NUCA.start
+        uv = np.c_[x, 1 - (mk.NUCA.start + y * filas) / mk.ALTO]
+        lado = np.cross(n, self.rumbo(v, n))
+        return self._lamina(v + n * 0.0004, n, lado, uv, cuadros.reshape(-1, 4), 0.5, False, -2.0)
+
+    def atlas(self):
+        """Color y opacidad de los mechones y, debajo, del pelo corto de la nuca, cada vez más ralo."""
+        color, opaco = mk.atlas()
+        azar, (alto, ancho) = np.random.default_rng(5), opaco[mk.NUCA].shape
+        p, dentro = self._sembrar(lambda _, d: np.abs(d) < 0.022, 46_000, azar)
+        queda = (azar.random(len(p)) < 0.006 + 0.994 * escalon(dentro, -0.013, 0.008) ** 2) & (p[:, 1] > -0.055)
+        p, dentro = p[queda], dentro[queda]
+        _, n = self.piel(p)
+        f, gira = self.rumbo(p, n), azar.normal(0, 0.30, (len(p), 1))
+        f = f * np.cos(gira) + np.cross(n, f) * np.sin(gira)
+        largo = azar.uniform(0.0030, 0.0065, len(p)) * (0.6 + 0.6 * escalon(dentro, -0.012, 0.006))
+        curva = np.cross(n, f) * azar.normal(0, 0.35, (len(p), 1))
+        s = np.linspace(0, 1, 5)[None, :, None]
+        linea = p[:, None] + (f[:, None] * s + curva[:, None] * s**2) * largo[:, None, None]
+        d, m = self.piel(linea)
+        x, y = self._en_el_dibujo(linea - m * d[..., None])
+        pelos = np.zeros((alto, ancho), np.float32)
+        mk.trazar(
+            pelos, x * ancho - 0.5, y * alto - 0.5, azar.uniform(0.30, 0.65, len(p)),
+            azar.uniform(0.5, 1.0, len(p)) * (0.35 + 0.6 * escalon(dentro, -0.010, 0.004)),
+        )
+        d = 0.018 - (np.arange(alto) + 0.5) / alto * 0.036
+        sombra = 0.35 * escalon(d, -0.009, 0.006) + 0.65 * escalon(d, 0.003, 0.014)
+        # La app pinta macizo lo que pasa de 0.6: de los pelillos, tan finos, solo saldrían puntos negros.
+        techo = 0.57 + 0.43 * escalon(d, 0.003, 0.010)
+        opaco[mk.NUCA] = np.minimum(1 - (1 - pelos) * (1 - sombra[:, None]), techo[:, None])
+        opaco[mk.NUCA.stop - 4 :] = 0
+        color[mk.NUCA] = (0.40 + 0.25 * pelos)[..., None]
+        return color * CLARO, opaco
+
+    # --- todo junto ------------------------------------------------------------------------
+
+    def peinar(self):
+        """Todo el pelo, con la luz que llega a cada punto y sin lo que no se vería."""
+        azar = np.random.default_rng(3)
+        capas = [self.capa(c, i + 1) for i, c in enumerate(CAPAS.values())]
+        capas.append(self.capa(PARCHE, 9, self.huecos(capas[:2], azar)))
+        p = unir([self.degradado(), self.cubierta(False, azar), self.cubierta(True, azar), *capas])
+        luz = mk.luz_entre_el_pelo(p.v, p.area, p.n, self.piel)
+        p.tinte = (p.brillo * (0.14 + 0.86 * luz**0.8))[:, None] * tono_del_pelo(self.estilo) * 2.6 / CLARO
+        p.luz = np.clip(luz * 1.6, 0, 1)
+        hondo = self.piel(p.v)[0] - self.alto_de_la_cubierta(p.v, self.nace(p.v))
+        ve = p.fijo | (luz[p.cuadros].max(1) > 0.02) & (hondo[p.cuadros].max(1) > -0.001)
+        # De dentro afuera: así se mezclan bien las puntas transparentes.
+        orden = np.flatnonzero(ve)[np.argsort(p.orden[ve], kind="stable")]
+        p.cuadros, p.tapada = p.cuadros[orden], p.tapada[orden]
+        return p
+
+
+def acabar(ruta, pelo, material="pelo"):
+    """Escribe en los mechones lo que Blender solo sabe poner en todo el objeto, y aligera el archivo.
+
+    Cada vértice lleva su tinte, la dirección que cruza los pelos, para que el brillo se estire como en un mechón, y la
+    luz que le llega, que se lee en una imagen como si fuera otro mapa: el pelo enterrado no brilla.
+    """
+    archivo, arbol = Glb(ruta), arbol_de(pelo.v)
+    gltf = archivo.json
+    suyo = next(i for i, m in enumerate(gltf["materials"]) if m["name"] == material)
+    for _, _, primitivas in archivo.nodos_con_malla():
+        for primitiva in primitivas:
+            if primitiva["material"] != suyo:
+                continue
+            datos = primitiva["attributes"]
+            i = [arbol.find(p)[1] for p in de_la_app(archivo.leer(datos["POSITION"]).astype(float))]
+            datos["COLOR_0"] = archivo.poner(np.round(np.clip(pelo.tinte[i], 0, 1) * 65535).astype(np.uint16), True)
+            mapa = np.c_[0.02 + 0.96 * pelo.luz[i], np.full(len(i), 0.5)]
+            datos["TEXCOORD_1"] = archivo.poner(np.round(mapa * 65535).astype(np.uint16), True)
+            # Perpendicular a la normal, como pide el formato.
+            n = archivo.leer(datos["NORMAL"])
+            lado = a_la_app(pelo.lado[i])
+            lado = np.c_[unitario(lado - punto(lado, n) * n), np.ones(len(i))]
+            datos["TANGENT"] = archivo.poner(np.round(lado * 127).astype(np.int8), True)
+
+    extras = gltf["materials"][suyo]["extensions"]
+    extras["KHR_materials_specular"]["specularTexture"]["texCoord"] = 1
+    # Un reflejo cálido que no aumenta de refilón: si no, los bordes se verían grises.
+    extras["KHR_materials_specular"]["specularColorFactor"] = [6.0, 4.8, 3.84]
+    extras["KHR_materials_anisotropy"] = {"anisotropyStrength": 0.7}
+    gltf["extensionsUsed"] = sorted({*gltf["extensionsUsed"], "KHR_materials_anisotropy"})
+    # Sin repetir la imagen: en sus bordes se mezclarían las raíces con el pelo de la nuca.
+    gltf["samplers"].append({"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071})
+    textura = gltf["materials"][suyo]["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+    gltf["textures"][textura]["sampler"] = len(gltf["samplers"]) - 1
+    archivo.compactar()
+    archivo.guardar(ruta)

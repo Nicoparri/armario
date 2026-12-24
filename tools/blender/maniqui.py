@@ -16,16 +16,18 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import esqueleto  # noqa: E402
 import piel  # noqa: E402
 import revision  # noqa: E402
 from cabeza import ojos, parpados  # noqa: E402
 from cabeza.ajuste import PUNTOS  # noqa: E402
 from cabeza.cejas import cejas  # noqa: E402
 from cabeza.escena import material, objeto, pieza, tapon  # noqa: E402
-from cabeza.geometria import escalon, normales, triangular  # noqa: E402
+from cabeza.geometria import arbol_de, escalon, normales, triangular  # noqa: E402
 from cabeza.imagen import guardar, leer  # noqa: E402
 from cabeza.malla import malla_de_la_cabeza  # noqa: E402
 from cuerpo import HUESOS_BRAZO, Cuerpo, activar_mpfb, ajustar, unidad  # noqa: E402
+from glb import Glb  # noqa: E402
 from recursos import recurso  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parents[2]
@@ -35,6 +37,7 @@ TEXTURAS = RAIZ / "privado/salida/texturas-maniqui"
 TOLERANCIA_CM = 1.5
 RELIEVE_PECHO = 0.35  # 0 deja los pectorales como están; 1 quita todo su relieve
 LADOS = (("l", "izq", 1), ("r", "der", -1))
+CUELLO = 0.05  # metros en los que el cuello deja de girar con la cabeza
 
 # Cuerpo de proporciones ideales, y cuánto se acerca el maniquí a mis medidas: con 1 las cumple
 # todas y con 0 solo la estatura, que siempre es la mía.
@@ -48,7 +51,7 @@ TONO = (0.50, 0.33, 0.25)  # piel genérica; el de cada persona lo pone la app
 PIEL, TELA, GOMA = range(3)
 GROSOR = {TELA: 0.0018, GOMA: 0.0026}
 
-Piezas = namedtuple("Piezas", "v n cuadros uv zona material")
+Piezas = namedtuple("Piezas", "v n cuadros uv zona material capas")
 
 
 def objetivo(cuerpo, medidas):
@@ -176,12 +179,22 @@ def planos(cuerpo, v):
     return cortes, semillas, ropa
 
 
-def construir(cuerpo, v, cortes, semillas, ropa):
-    """Cuerpo subdividido y cortado por los límites de zona, como matrices."""
+def construir(cuerpo, v, cortes, semillas, ropa, capas=None):
+    """Cuerpo subdividido y cortado por los límites de zona, como matrices.
+
+    `capas` son valores de cada punto del cuerpo subdividido: los cortes los llevan consigo. Las tres primeras
+    son su lugar definitivo, porque se corta en la pose A, con los brazos separados del tronco.
+    """
     finos, cuadros, uv = cuerpo.fina(v)
     bm = bmesh.new()
     capa = bm.loops.layers.uv.new("UVMap")
+    for k in range(0 if capas is None else capas.shape[1]):
+        bm.verts.layers.float.new(str(k))
+    lechos = bm.verts.layers.float.values()
     vertices = [bm.verts.new(p) for p in finos]
+    for vertice, valores in zip(vertices, [] if capas is None else capas.tolist()):
+        for lecho, valor in zip(lechos, valores):
+            vertice[lecho] = valor
     for cuadro, coordenadas in zip(cuadros, uv):
         cara = bm.faces.new([vertices[i] for i in cuadro])
         for esquina, coordenada in zip(cara.loops, coordenadas):
@@ -233,6 +246,9 @@ def construir(cuerpo, v, cortes, semillas, ropa):
         for cara in isla:
             zona[cara] = nombre
 
+    if lechos:
+        for w in bm.verts:
+            w.co = [w[lecho] for lecho in lechos[:3]]
     bm.normal_update()
     bm.verts.index_update()
     filas = []
@@ -253,6 +269,7 @@ def construir(cuerpo, v, cortes, semillas, ropa):
         np.array([w.co[:] for w in bm.verts]), np.array([w.normal[:] for w in bm.verts]),
         trozos[..., 0].astype(int), trozos[..., 1:],
         np.array([f[1] for f in filas]), np.array([f[2] for f in filas]),
+        np.array([[w[lecho] for lecho in lechos] for w in bm.verts]),
     )
     bm.free()
     return piezas
@@ -275,7 +292,7 @@ def vestir(piezas, tela, suyos, mat):
 
 
 def rasgos(cuerpo, v, malla, texturas):
-    """Ojos, pestañas, cejas y fondo de la boca de la cara genérica."""
+    """Ojos, pestañas, cejas y fondo de la boca de la cara genérica. Los globos van aparte, para que giren."""
     foto = ojos.generico()
     y, x = np.mgrid[-1 : 1 : 512j, -1 : 1 : 512j]
     foto *= np.where(np.hypot(x, y)[..., None] < ojos.PARTE, [0.95, 0.72, 0.62], 1)  # iris castaño
@@ -293,13 +310,13 @@ def rasgos(cuerpo, v, malla, texturas):
     centros = parpados.centrar(iris, v[PUNTOS["entrecejo"]])
     malla = parpados.cenir(malla, centros, dentro)
     malla = ojos.despejar(malla, centros)
-    globos = ojos.pieza_de_los_globos(malla, centros, ojos.sombrear([foto, foto], malla, centros), texturas)
-    pestanas = ojos.pestanas(malla, centros, texturas)
+    de_los_ojos, globos, parpadeo = ojos.montar(malla, centros, [foto, foto], texturas)
     pelos, c_pelos, uv_pelos = cejas(v)
     pelos[:, 1] -= 0.0006
-    return malla, [
-        globos,
-        pestanas,
+    parpadeo.piel("piel", malla)
+    ojos.colgar(globos, centros)
+    return malla, parpadeo, [
+        *de_los_ojos,
         pieza(m_cejas, pelos, c_pelos, normales(pelos, triangular(c_pelos)), uv_pelos),
         tapon(m_boca, v[PUNTOS["boca_izq"]], v[PUNTOS["boca_der"]]),
     ]
@@ -324,6 +341,32 @@ def material_de_la_piel(piezas, corte):
     )
     m["color_medio"] = piel.MEDIA
     return m
+
+
+def pesos_de_la_piel(cuerpo, v):
+    """Los del cuerpo subdividido: `fina` redondea igual unas coordenadas que tres columnas de pesos."""
+    pesos = esqueleto.pesos_del_cuerpo(cuerpo, v)
+    pesos = np.pad(pesos, ((0, 0), (0, -pesos.shape[1] % 3)))
+    tandas = [cuerpo.fina(pesos[:, i : i + 3])[0] for i in range(0, pesos.shape[1], 3)]
+    return np.concatenate(tandas, 1)[:, : len(esqueleto.HUESOS)]
+
+
+def poner_esqueleto(ruta, cuerpo, v, piezas, corte):
+    """La cabeza es rígida, para poder cambiarla por la importada: el borde del cuello gira con ella."""
+    pesos = piezas.capas[:, 3:]
+    altura = (piezas.v - corte[0]) @ unidad(corte[1])
+    # Los hombros también quedan cerca de ese plano.
+    con_la_cabeza = escalon(altura, -CUELLO, 0) * (np.abs(piezas.v[:, 0]) < 0.12)
+    pesos = pesos * (1 - con_la_cabeza[:, None])
+    pesos[:, esqueleto.CUAL["cabeza"]] += con_la_cabeza
+
+    arbol, archivo = arbol_de(piezas.v), Glb(ruta)
+    esqueleto.poner(
+        archivo, esqueleto.articulaciones(cuerpo, v),
+        lambda _, puntos: pesos[[arbol.find(p)[1] for p in puntos]], rigidos=("cabeza", *ojos.NODOS),
+    )
+    archivo.compactar()
+    archivo.guardar(ruta)
 
 
 def ancla(nombre, matriz):
@@ -365,22 +408,24 @@ def main():
     medidas = json.loads((RAIZ / "privado/medidas.json").read_text(encoding="utf-8"))
     pedidas = {nombre: cm / 100 for nombre, cm in medidas.items()}
     activar_mpfb()
-    cuerpo, v = mejor_cuerpo(pedidas)
-    meta, finales = objetivo(cuerpo, pedidas), cuerpo.medir(v)
+    cuerpo, abierto = mejor_cuerpo(pedidas)
+    meta, finales = objetivo(cuerpo, pedidas), cuerpo.medir(abierto)
     informe = {
         k: {n: round(float(m[k]) * 100, 1) for n, m in (("mia", pedidas), ("objetivo", meta), ("modelo", finales))}
         for k in medidas
     }
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
-    cortes, semillas, ropa = planos(cuerpo, v)
-    piezas = construir(cuerpo, v, cortes, semillas, ropa)
+    cortes, semillas, ropa = planos(cuerpo, abierto)
+    v = cuerpo.relajar(abierto)
+    capas = np.c_[cuerpo.fina(v)[0], pesos_de_la_piel(cuerpo, v)]
+    piezas = construir(cuerpo, abierto, cortes, semillas, ropa, capas)
     m_piel = material_de_la_piel(piezas, cortes["cabeza"])
     telas = {
         TELA: material("ropa_interior", color=(0.045, 0.048, 0.055), rugosidad=0.9, brillo=0.2),
         GOMA: material("ropa_interior_goma", color=(0.10, 0.105, 0.115), rugosidad=0.75, brillo=0.3),
     }
-    cara, sueltas = rasgos(cuerpo, v, malla_de_la_cabeza(piezas), TEXTURAS)
+    cara, parpadeo, sueltas = rasgos(cuerpo, v, malla_de_la_cabeza(piezas), TEXTURAS)
     for zona in semillas:
         suyos = piezas.zona == zona
         if zona == "cabeza":
@@ -408,6 +453,8 @@ def main():
         filepath=str(SALIDA), export_format="GLB", export_yup=True, export_extras=True,
         export_image_format="AUTO",
     )
+    poner_esqueleto(SALIDA, cuerpo, v, piezas, cortes["cabeza"])
+    parpadeo.guardar(SALIDA)
     print(f"{SALIDA.relative_to(RAIZ)}: {SALIDA.stat().st_size} bytes")
     revision.maniqui(REVISION, SALIDA, float(finales["altura"]))
 

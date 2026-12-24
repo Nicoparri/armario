@@ -19,8 +19,9 @@ from ropa.colision import importar, malla_de  # noqa: E402
 RAIZ = Path(__file__).resolve().parents[2]
 LADO, MARGEN = 512, 0.06  # píxeles y parte libre a cada lado
 LEJOS = 8  # la cámara, en veces el tamaño del artículo: casi sin perspectiva
-# Giro y altura de la cámara, en grados. La ropa va de frente; lo demás se entiende mejor en escorzo.
-ROPA, CALZADO, ACCESORIO = (9, 2), (52, 16), (26, 8)
+# Giro y altura de la cámara, en grados. La ropa va de frente, porque en la app cuelga de una percha;
+# lo demás se entiende mejor en escorzo.
+ROPA, CALZADO, ACCESORIO = (0, 3), (58, 12), (26, 8)
 VISTAS = {
     **dict.fromkeys(("zapatillas", "zapatos", "botas", "sandalias"), CALZADO),
     **dict.fromkeys(("gorra", "gorro", "gafas_vista", "gafas_sol", "reloj", "pulsera"), ACCESORIO),

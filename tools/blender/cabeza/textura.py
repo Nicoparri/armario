@@ -1,11 +1,11 @@
 """Textura de la piel: proyecta las tres fotos, iguala la luz, las mezcla y rellena lo que falta."""
 
 import numpy as np
-from mathutils.kdtree import KDTree
 from piel import MEDIA
 
-from .geometria import ESPEJO, dibujar, escalon
+from .geometria import ESPEJO, arbol_de, dibujar, escalon
 from .imagen import a_lineal, a_srgb, con_margen, desenfocar, muestrear
+from .mechones import trazar
 
 LADO = 2048
 OCLUSION = 4  # las sombras de visibilidad se calculan a un cuarto de resolución
@@ -128,10 +128,15 @@ def es_piel(color, minimo=0.10):
 class Piel:
     """Color de la piel en la textura, junto con el tono medio y el color del pelo."""
 
-    def __init__(self, malla, camaras, fotos, zona_oreja, referencias, corte, del_cuerpo, parejas, tono_pelo):
+    def __init__(
+        self, malla, camaras, fotos, zona_oreja, referencias, corte, del_cuerpo, parejas, tono_pelo, nacimiento
+    ):
         self.texeles = t = Texeles(malla, parejas=parejas)
         self.referencias, self.tono_pelo = referencias, tono_pelo / tono_pelo.mean()
-        self.oreja = (zona_oreja[t.vertices] * t.pesos[..., 0]).sum(1) > 0.5
+        self.bajo_el_pelo, self.de_perfil = nacimiento(t.p), nacimiento.de_perfil(t.p)
+        # Difuminada, porque sigue los cuadros de la malla y el borde saldría dentado.
+        oreja = (zona_oreja[t.vertices] * t.pesos[..., 0]).sum(1)
+        self.oreja = t.suavizar(oreja[:, None], np.ones(len(oreja), np.float32), 14)[:, 0] > 0.5
         self.interior = np.tile(malla.cuenca | malla.boca, 2)[t.triangulo]
         x, y, z = t.p.T
         ojos = referencias["ojo_int_der"][2]
@@ -150,6 +155,7 @@ class Piel:
         self._igualar()
         self._aplanar_la_nariz()
         self._limpiar_el_pelo()
+        self._rapar_las_sienes()
         self._rematar_las_cejas(vistas)
 
     def _pesos(self, vistas, x, y, z, ojos):
@@ -193,14 +199,8 @@ class Piel:
         self.pelo = np.median(color[hay & ~piel & (brillo < 0.06) & (z > ojos + 0.03)], 0)
 
         # Piel que falta: la más cercana. En la oreja no se copia el pelo que la tapa.
-        nuca = r["oreja_lobulo_der"][2] - 0.012
-        cuero = (((y > oreja[1]) & (z > nuca)) | (z > ojos + 0.075)) & ~self.oreja
-        # Ondas muy juntas a lo ancho y largas a lo alto: el borde se deshace en pelos.
-        ondas = azar.normal(0, [[3500], [600]], (2, 24))
-        flecos = 0.0006 * np.sin(np.c_[y, z] @ ondas + azar.uniform(0, 6.3, 24)).sum(1)
-        tras_la_oreja = np.abs(y - oreja[1] - 0.012) < 0.022
-        cuero &= ~(tras_la_oreja & (z < nuca + 0.034))
-        self.cuero = cuero
+        detras = y > oreja[1]
+        self.cuero = cuero = ((detras & (self.bajo_el_pelo > 0)) | (z > ojos + 0.075)) & ~self.oreja
         todo = np.ones(len(z), np.float32)
         # Con margen, porque alrededor de cada pelo queda su sombra.
         pelos = (hay & self.oreja & (~piel | (brillo < 0.09))).astype(float)
@@ -215,19 +215,13 @@ class Piel:
         adentro = np.maximum(escalon(adentro, 0.5, 0.95), escalon(y[tapada] - oreja[1], 0, 0.008))
         lisa = t.suavizar(self.color, self.oreja.astype(np.float32), 5)[tapada]
         self.color[tapada] = foto + (lisa - foto) * np.where(visto[tapada], adentro, 1)[:, None]
-        # Detrás de la oreja las fotos proyectan trozos de la propia oreja: ahí también hay pelo.
-        # Los huecos sueltos entre lo que sí se ve se rellenan con lo de alrededor.
-        falso = cuero & (~hay | piel & (z > nuca + 0.022) & (z < oreja[2]))
-        bajo_pelo = cuero & (t.suavizar(falso[:, None].astype(float), todo, 10)[:, 0] > 0.5)
-        self._copiar(falso & ~bajo_pelo, hay & ~falso, azar)
         self.pelo = self.pelo.mean() * self.tono_pelo
         pelo = np.log(self.pelo) + azar.normal(0, 0.12, (len(z), 1))
-        self.color[bajo_pelo] = pelo[bajo_pelo]
-        # Acaba en puntas sueltas, igual que el nacimiento del flequillo.
-        puntas = escalon(y - oreja[1], 0.002, 0.012) * tras_la_oreja * ~self.oreja * (z > nuca)
-        puntas = puntas * escalon(z + flecos, nuca + 0.012, nuca + 0.036)
-        puntas = puntas * (1 - escalon(z, nuca + 0.038, nuca + 0.050))
-        puntas = np.maximum(puntas, (y < -0.06) * escalon(z + flecos, ojos + 0.050, ojos + 0.060))
+        self.color[cuero & ~hay] = pelo[cuero & ~hay]
+        # Ondas muy juntas a lo ancho y largas a lo alto: el nacimiento del flequillo se deshace en pelos.
+        ondas = azar.normal(0, [[3500], [600]], (2, 24))
+        flecos = 0.0006 * np.sin(np.c_[y, z] @ ondas + azar.uniform(0, 6.3, 24)).sum(1)
+        puntas = (y < -0.06) * escalon(z + flecos, ojos + 0.050, ojos + 0.060)
         self.color += (pelo - self.color) * (puntas * (self.color.mean(1) > pelo.mean()))[:, None]
 
         # Huecos oscuros: cuencas, boca, fosas nasales y unión de los labios.
@@ -261,14 +255,17 @@ class Piel:
         cuerpo = np.log(np.maximum(cuerpo * self.tono, 1e-3))
         # Solo lo pegado al corte tiene que ser idéntico; más arriba se funde con las fotos.
         menton = r["menton_frente"][1]
-        tras_la_mandibula = escalon(t.p[:, 1], menton + 0.025, menton + 0.055)
-        en_la_nuca = escalon(z, nuca - 0.03, nuca) * escalon(t.p[:, 1], oreja[1] - 0.04, oreja[1])
-        alcance = 0.004 + 0.032 * tras_la_mandibula * (1 - en_la_nuca)
+        alcance = 0.004 + 0.032 * escalon(t.p[:, 1], menton + 0.025, menton + 0.055)
         # Debajo de la mandíbula las fotos solo dan sombra y ropa.
         debajo = escalon(-t.n[:, 2], 0.30, 0.75) * (z < r["surco_menton"][2]) * (t.p[:, 1] < oreja[1])
         debajo = t.suavizar(debajo[:, None], todo, 16)[:, 0]
-        mezcla = np.maximum(1 - escalon(altura / alcance, 0.1, 1), debajo)
+        # Detrás de la oreja proyectan trozos de la propia oreja: ahí también va la piel del cuerpo y, encima, el pelo.
+        fuera = 1 - t.suavizar(self.oreja[:, None].astype(float), todo, 6)[:, 0]
+        nuca = escalon(t.p[:, 1], oreja[1], oreja[1] + 0.010) * escalon(fuera, 0.4, 0.9)
+        nuca = nuca * (1 - escalon(z, oreja[2] - 0.012, oreja[2] + 0.002))
+        mezcla = np.maximum.reduce([1 - escalon(altura / alcance, 0.1, 1), debajo, nuca])
         self.color += (cuerpo - self.color) * mezcla[:, None]
+        self.color += (pelo - self.color) * (nuca * escalon(self.bajo_el_pelo, -0.002, 0.009))[:, None]
 
     def _igualar(self, simetria=0.4, uniforme=0.15):
         """Quita la luz desigual que queda: acerca cada lado de la cara al otro y al tono medio."""
@@ -324,6 +321,65 @@ class Piel:
         self.color = np.log(np.maximum(color, 1e-3))
         self.mate = np.maximum((zona * escalon(cubre, 0.2, 0.6))[:, 0], self.interior)
 
+    def _rapar_las_sienes(self):
+        """Pelo rapado alrededor de las orejas, cada vez más ralo al alejarse del largo.
+
+        En la foto de lado brilla con la ventana y sale gris, como una calva: se oscurece lo que enseña la de tres
+        cuartos y se le vuelven a dibujar los pelos.
+        """
+        t, oreja, azar = self.texeles, self.referencias["oreja_arriba_der"], np.random.default_rng(4)
+        x, y, z = t.p.T
+        libre = (~self.oreja & ~self.interior).astype(np.float32)
+        suave = t.suavizar(self.color, libre, 12)
+        fondo = np.median(self.color[es_piel(np.exp(self.color), 0.2) & (y < -0.09) & (z < oreja[2] - 0.02)], 0)
+        # Cuánto tapa el pelo a cada distancia de donde empieza el largo. Pegado a la oreja, por detrás, es más espeso.
+        tapa = np.interp(-self.de_perfil, [0, 0.008, 0.016, 0.026, 0.045], [0.74, 0.58, 0.40, 0.27, 0.12])
+        atras = escalon(y, -0.070, -0.048)
+        tapa = tapa + (0.76 - tapa) * atras * 0.7
+        # Por delante acaba donde acaba en la foto; por detrás, donde empieza la piel de la nuca.
+        ralo = t.suavizar(np.clip(fondo.mean() - suave.mean(1), 0, 1)[:, None], libre, 10)[:, 0]
+        donde = np.maximum(escalon(ralo, 0.03, 0.16), atras) * escalon(y, -0.112, -0.100)
+        donde = donde * escalon(z - oreja[2], -0.048 + 0.034 * atras, 0.004 - 0.010 * atras)
+        donde = donde * (np.abs(x) > 0.04) * (1 - escalon(self.de_perfil, 0.012, 0.022)) * libre
+        donde = t.suavizar(donde[:, None], np.ones(len(z), np.float32), 5)[:, 0] * libre
+        detalle = np.clip((self.color - suave).mean(1), -0.45, 0.2) * (1 - 0.7 * tapa)
+        meta = np.exp(fondo) * (1 - tapa[:, None]) + self.pelo * tapa[:, None]
+        # Entre pelos la piel se ve menos rosada.
+        meta += (meta.mean(1, keepdims=True) * [1.22, 0.96, 0.82] - meta) * 0.6 * tapa[:, None]
+        self.color += (np.log(meta) + detalle[:, None] - self.color) * donde[:, None]
+        sin_oreja = escalon(t.suavizar(libre[:, None], np.ones(len(z), np.float32), 5)[:, 0], 0.25, 0.75)
+        for cuantos, tono, fuerza in ((8000, 0.8, 0.6), (3000, 2.2, 0.3)):
+            pelos = self._pelos_cortos(donde * tapa, cuantos, fuerza, azar)
+            self.color += (np.log(self.pelo * tono) - self.color) * (pelos * sin_oreja)[:, None]
+        self.mate = np.maximum(self.mate, donde * tapa)
+
+    def _pelos_cortos(self, donde, cuantos, fuerza, azar):
+        """Pelos de unos milímetros que caen hacia abajo y adelante, dibujados en la textura: su opacidad."""
+        t = self.texeles
+        fila, columna = (x.astype(int) for x in np.nonzero(t.dentro))
+        i = azar.choice(len(donde), cuantos, p=donde / donde.sum())
+        sitio, borde = t.imagen(t.p), t.lado - 2
+        f, c = np.clip(fila[i], 1, borde), np.clip(columna[i], 1, borde)
+        ancho, alto = (sitio[f, c + 1] - sitio[f, c - 1]) / 2, (sitio[f + 1, c] - sitio[f - 1, c]) / 2
+        n = t.n[i]
+        hacia = azar.normal([0, -0.45, -1.0], 0.22, (cuantos, 3))
+        hacia -= (hacia * n).sum(1, keepdims=True) * n
+        hacia *= azar.uniform(0.0025, 0.0055, (cuantos, 1)) / np.linalg.norm(hacia, axis=1, keepdims=True)
+        # Cuántos píxeles son esos milímetros en cada sitio.
+        a, b, d = (ancho**2).sum(1), (ancho * alto).sum(1), (alto**2).sum(1)
+        u, v, mide = (hacia * ancho).sum(1), (hacia * alto).sum(1), np.maximum(a * d - b * b, 1e-16)
+        dx, dy = (u * d - v * b) / mide, (v * a - u * b) / mide
+        bien = np.hypot(dx, dy) < 90
+        s = np.linspace(0, 1, 4)
+        dibujo = np.zeros((t.lado, t.lado), np.float32)
+        curva = azar.normal(0, 0.12, (cuantos, 1)) * s**2
+        trazar(
+            dibujo, (c[:, None] + dx[:, None] * s - dy[:, None] * curva)[bien],
+            (f[:, None] + dy[:, None] * s + dx[:, None] * curva)[bien],
+            azar.uniform(0.4, 0.8, cuantos)[bien], fuerza * azar.uniform(0.5, 1.0, cuantos)[bien], 64,
+        )
+        return dibujo[t.dentro]
+
     def _rematar_las_cejas(self, vistas):
         """Dibuja las colas con los pelos de las fotos de lado: la de frente las corta en seco.
 
@@ -365,16 +421,13 @@ class Piel:
         p = self.texeles.p
         i = np.flatnonzero(fuente)
         i = azar.choice(i, min(len(i), 40_000), replace=False)
-        arbol = KDTree(len(i))
-        for j in i:
-            arbol.insert(p[j], int(j))
-        arbol.balance()
+        arbol = arbol_de(p[i])
         celdas, cual = np.unique(np.round(p[destino] * 1000), axis=0, return_inverse=True)
         colores = np.empty((len(celdas), 3))
         for k, celda in enumerate(celdas / 1000):
             cercanos = arbol.find_n(celda, vecinos)
             w = np.array([1 / (d + 0.001) for _, _, d in cercanos])
-            colores[k] = w @ self.color[[j for _, j, _ in cercanos]] / w.sum()
+            colores[k] = w @ self.color[i[[j for _, j, _ in cercanos]]] / w.sum()
         self.color[destino] = colores[cual.ravel()]
 
     def brillo(self, menos=4):

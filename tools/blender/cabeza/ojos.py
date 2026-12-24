@@ -1,13 +1,18 @@
-"""Globos oculares con el iris de la foto y pestañas."""
+"""Ojos con el iris de la foto y pestañas.
+
+Los globos giran, así que en ellos solo va lo que gira. Lo que rellena las esquinas y la sombra de los párpados van con
+la piel, en una película transparente sobre ellos.
+"""
 
 import math
 
 import numpy as np
 from recursos import recurso
 
-from .escena import material, pieza
+from .escena import material, objeto, pieza
 from .geometria import dibujar, escalon, normales, triangular
 from .imagen import guardar, leer, muestrear
+from .parpadeo import Cierre, Parpadeo
 
 RADIO = 0.0125
 IRIS = 0.0067
@@ -19,8 +24,16 @@ CORNEA = math.radians(50)  # inclinación de la córnea en el borde del iris
 ABOMBA = 0.0021  # lo que sobresale el centro del iris
 CORNEA_ALTA = math.sqrt(RADIO**2 - IRIS**2) + ABOMBA  # del centro del ojo a su punto más adelantado
 PUPILA = 0.29  # respecto al iris
-BARNIZ = (0.6, 0.07)  # peso y rugosidad de la película húmeda que da el brillo
+BARNIZ = (0.6, 0.07)  # peso y rugosidad de la humedad que da el brillo
+HASTA = math.radians(100)  # del iris a donde acaba el globo: al girar enseña lo que tapaban los párpados
+FINA = 0.00006  # lo que separa la película de la superficie del ojo
+ASOMA = 0.0102  # a esta distancia del eje la conjuntiva sale de detrás del globo: el iris girado no llega más allá
+LLEGA = 0.0122  # y aquí ya está a la altura de los párpados
+FUNDE = 0.0008  # ancho de la transición entre los dos
+SIN_CANTO = np.array([0, -0.0003, 0.00045])  # lo que se mueven para eso
+PELICULA = "sombra_ojos"
 LADOS = ("der", "izq")
+NODOS = [f"ojo_{lado}" for lado in LADOS]  # los que gira la app
 
 
 def segun_la_foto(camara, iris, referencias):
@@ -33,19 +46,36 @@ def segun_la_foto(camara, iris, referencias):
     return puntos
 
 
-def _delante(r):
-    """Distancia del centro del ojo a su superficie, a `r` del eje: una esfera con el iris casi plano.
-
-    Así la pupila queda centrada desde cualquier ángulo, como la muestra la córnea de un ojo real.
-    """
-    esfera = np.sqrt(RADIO**2 - np.clip(r, IRIS, RECTO) ** 2)
+def _esfera(r):
+    """Distancia del centro del ojo a la superficie del globo, a `r` del eje."""
     pendiente = RECTO / math.sqrt(RADIO**2 - RECTO**2)
-    iris = ABOMBA * (1 - np.minimum(r / IRIS, 1) ** 2)
-    return esfera + iris - pendiente * np.maximum(r - RECTO, 0)
+    return np.sqrt(RADIO**2 - np.minimum(r, RECTO) ** 2) - pendiente * np.maximum(r - RECTO, 0)
+
+
+def _delante(r):
+    """Lo mismo con lo que abulta la córnea: es lo que respetan los párpados."""
+    return _esfera(np.maximum(r, IRIS)) + ABOMBA * (1 - np.minimum(r / IRIS, 1) ** 2)
 
 
 def _lejos_del_eje(v, centro):
     return np.hypot(v[..., 0] - centro[0], v[..., 2] - centro[2])
+
+
+def contorno(malla, centro):
+    """Vértices del borde de los párpados, de la nariz a la sien por arriba y de vuelta por abajo, y cuál es el de la sien."""
+    suyos = np.flatnonzero(bordes_de_la_cuenca(malla)[1] & (malla.v[:, 0] * centro[0] > 0))
+    p, lado = malla.v[suyos], np.sign(centro[0])
+    medio = (p.min(0) + p.max(0)) / 2
+    suyos = suyos[np.argsort(-np.arctan2(p[:, 2] - medio[2], (p[:, 0] - medio[0]) * lado))]
+    suyos = np.roll(suyos, -np.argmin(malla.v[suyos, 0] * lado))
+    return suyos, np.argmax(malla.v[suyos, 0] * lado)
+
+
+def _canto(malla, centro):
+    """Borde de dentro de cada párpado, el que va pegado al globo, de izquierda a derecha y desde el centro del ojo."""
+    suyos, sien = contorno(malla, centro)
+    p = malla.v[np.r_[suyos, suyos[:1]]] - centro
+    return [b[np.argsort(b[:, 0])] for b in (p[: sien + 1], p[sien:])]
 
 
 def bordes_de_la_cuenca(malla):
@@ -67,41 +97,113 @@ def despejar(malla, centros):
     return malla.con_forma(v)
 
 
-def globos(malla, centros):
-    """Vértices, cuadros, normales y uv (por vértice) de la mitad delantera de los dos ojos.
+def _globo(j):
+    """Vértices, cuadros, normales y uv (por vértice) de un ojo, desde su centro.
 
     En el iris las normales son las de la córnea, que es donde se ve el brillo; `relieve` devuelve
     al color la luz de una superficie plana.
     """
-    gajos, limbo = 40, math.asin(IRIS / RADIO)
-    iris = np.array([0, 0.25, 0.5, 0.75, 0.9])
-    radio = np.r_[iris * IRIS, np.linspace(IRIS, ANCHO, 13)]
-    inclina = np.r_[iris * CORNEA, np.arcsin(np.minimum(radio[5:], RECTO) / RADIO)]
+    gajos, limbo, fondo = 40, math.asin(IRIS / RADIO), math.sqrt(RADIO**2 - IRIS**2)
+    iris, blanco = np.array([0, 0.25, 0.5, 0.75, 0.9]), np.linspace(limbo, HASTA, 13)
+    radio = np.r_[iris * IRIS, RADIO * np.sin(blanco)]
+    # El iris queda dentro de la esfera: al girar no toca los párpados.
+    delante = np.r_[fondo + (RADIO - fondo) * (1 - iris**2), RADIO * np.cos(blanco)]
+    inclina = np.r_[iris * CORNEA, blanco]
+    # En la textura, visto de frente; desde los lados, donde se estiraría, a medida que se aleja.
+    recto = math.radians(60)
+    dibujo = np.r_[
+        iris * IRIS, RADIO * (np.sin(np.minimum(blanco, recto)) + math.cos(recto) * np.maximum(blanco - recto, 0))
+    ]
     anillos, giro = len(radio) - 1, np.arange(gajos) / gajos * 2 * math.pi
 
     def girar(r, y):
         r, y = np.repeat(r, gajos), np.repeat(y, gajos)
         return np.c_[r * np.tile(np.cos(giro), anillos + 1), -y, r * np.tile(np.sin(giro), anillos + 1)]
 
-    frente, hacia = girar(radio, _delante(radio)), girar(np.sin(inclina), np.cos(inclina))
     a = np.arange(gajos * anillos)
     b = a - a % gajos + (a + 1) % gajos
-    cuadros = np.c_[a, a + gajos, b + gajos, b]
-    piezas = []
-    for j, centro in enumerate(centros):
-        convergencia = math.radians(1.5) * (1 - 2 * j)
-        c, s = math.cos(convergencia), math.sin(convergencia)
-        vuelta = np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]])
-        globo, n = frente @ vuelta, hacia @ vuelta
-        # Los párpados van por delante de la esfera: fuera del iris el globo los sigue y no deja hueco.
-        parpado = _entre_parpados(globo, *_abertura(malla, centro))
-        sigue = escalon(np.repeat(radio, gajos), IRIS, 0.0095)
-        globo[:, 1] -= sigue * np.maximum(globo[:, 1] - parpado, 0)
-        n += (normales(globo, triangular(cuadros)) - n) * escalon(sigue, 0, 0.3)[:, None]
-        disco = np.clip(frente[:, [0, 2]] / DISCO, -0.98, 0.98) / 2 + 0.5
-        uv = (disco + [j, 0]) * [0.5, 1]
-        piezas.append((globo + centro, cuadros + j * len(frente), n, uv))
-    return tuple(np.concatenate(x) for x in zip(*piezas))
+    convergencia = math.radians(1.5) * (1 - 2 * j)
+    c, s = math.cos(convergencia), math.sin(convergencia)
+    vuelta = np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]])
+    uv = _en_el_disco(girar(dibujo, dibujo)[:, [0, 2]], j)
+    return (
+        girar(radio, delante) @ vuelta, np.c_[a, a + gajos, b + gajos, b],
+        girar(np.sin(inclina), np.cos(inclina)) @ vuelta, uv,
+    )
+
+
+def _en_el_disco(xz, j):
+    """Sitio en la textura de un punto visto de frente, desde el centro de su ojo."""
+    return (np.clip(xz / DISCO, -0.98, 0.98) / 2 + 0.5 + [j, 0]) * [0.5, 1]
+
+
+def _rejilla(columnas, filas):
+    """Cuadros de una rejilla de puntos guardada por filas, mirando hacia delante si van de abajo arriba."""
+    a = (np.arange(filas - 1)[:, None] * columnas + np.arange(columnas - 1)).ravel()
+    return a[:, None] + [0, 1, columnas + 1, columnas]
+
+
+def _a_la_vista(bordes, canto):
+    """Rejilla de puntos (filas, columnas, 3) sobre lo que se ve del ojo y un poco más allá, justo tras los párpados."""
+    x = np.linspace(bordes[0][0, 0] - 0.0015, bordes[0][-1, 0] + 0.0015, 44)
+    (alto, bajo), (techo, suelo) = ([np.interp(x, b[:, 0], b[:, 2]) for b in par] for par in (bordes, canto))
+    # Más filas junto al párpado de arriba, donde la sombra cambia deprisa, y una justo en cada borde.
+    parte = np.array([0, 0.12, 0.28, 0.44, 0.58, 0.70, 0.80, 0.88, 0.94, 1])[:, None]
+    z = np.r_[[np.minimum(bajo, suelo) - 0.0004], bajo + (alto - bajo) * parte, [np.maximum(alto, techo) + 0.0008]]
+    p = np.stack([np.broadcast_to(x, z.shape), np.zeros_like(z), z], -1)
+    p[..., 1] = _entre_parpados(p.reshape(-1, 3), *bordes).reshape(z.shape)
+    return p
+
+
+def _despegar(vista, desde, hasta):
+    """La rejilla pegada al globo en el centro y a los párpados en las esquinas, y cuánto se separa de él."""
+    p, r = vista.copy(), np.hypot(vista[..., 0], vista[..., 2])
+    esfera = _esfera(r)
+    sale = np.maximum(-vista[..., 1] - esfera, 0) * escalon(r, desde, hasta)
+    p[..., 1] = -(esfera + sale) - FINA
+    return p, sale
+
+
+def _sombreado(vista):
+    """Rejilla de la sombra y el rosa: se despegan del globo poco a poco, y él gira por detrás."""
+    return _despegar(vista, IRIS, 0.0095)
+
+
+def _conjuntiva(vista):
+    """Rejilla de lo que se ve del ojo más allá del globo: no gira, y asoma donde ya no llega el iris."""
+    return _despegar(vista, ASOMA, LLEGA)[0]
+
+
+def _normales_del_ojo(vista):
+    """Las de la rejilla de la sombra. La conjuntiva lleva las mismas: con las suyas se vería el escalón."""
+    p, sale = _sombreado(vista)
+    suyas = normales(p.reshape(-1, 3), triangular(_rejilla(p.shape[1], len(p)))).reshape(p.shape)
+    # En el borde de los párpados se dobla hacia dentro, y la arista brillaría.
+    suyas[:2], suyas[-2:] = suyas[2], suyas[-3]
+    r = np.hypot(p[..., 0], p[..., 2])
+    inclina = np.where(r < IRIS, r / IRIS * CORNEA, np.arcsin(np.minimum(r / RADIO, 0.98)))
+    hacia = np.sin(inclina) / np.maximum(r, 1e-9)
+    n = np.stack([p[..., 0] * hacia, -np.cos(inclina), p[..., 2] * hacia], -1)
+    n += (suyas - n) * escalon(sale, 0, 0.0012)[..., None]
+    return n / np.linalg.norm(n, axis=-1, keepdims=True)
+
+
+def _pelicula(vista, j):
+    """Dos hojas transparentes sobre el globo: la conjuntiva y, encima, la sombra de los párpados."""
+    n, hojas = _normales_del_ojo(vista).reshape(-1, 3), []
+    for capa, p in enumerate((_conjuntiva(vista), _sombreado(vista)[0])):
+        v = p.reshape(-1, 3)
+        # En la textura, la segunda va en la mitad de arriba.
+        uv = (_en_el_disco(v[:, [0, 2]], j) + [0, capa]) * [1, 0.5]
+        hojas.append((v, _rejilla(p.shape[1], len(p)), n, uv))
+    return _juntar(hojas)
+
+
+def _juntar(piezas):
+    """Varios trozos (vértices, cuadros, normales y uv por vértice) en uno."""
+    saltos = np.cumsum([0, *(len(p[0]) for p in piezas)])
+    v, cuadros, n, uv = zip(*piezas)
+    return np.concatenate(v), np.concatenate([c + s for c, s in zip(cuadros, saltos)]), *map(np.concatenate, (n, uv))
 
 
 def _entre_parpados(p, arriba, abajo):
@@ -112,18 +214,6 @@ def _entre_parpados(p, arriba, abajo):
     # Pasadas las esquinas se hunde deprisa: ahí ya hay piel.
     fuera += 4 * np.maximum(np.maximum(p[:, 0] - arriba[-1, 0], arriba[0, 0] - p[:, 0]) - 0.0008, 0)
     return y0 + (y1 - y0) * t + 0.0008 + 1.5 * fuera
-
-
-def pieza_de_los_globos(malla, centros, color, carpeta):
-    """Los dos ojos con su material. `color` son los dos discos ya sombreados."""
-    guardar(color, carpeta / "ojos.jpg")
-    guardar(relieve(), carpeta / "ojos-relieve.png")
-    m = material(
-        "ojos", carpeta / "ojos.jpg", relieve=carpeta / "ojos-relieve.png",
-        rugosidad=0.6, brillo=0.2, barniz=BARNIZ,
-    )
-    v, cuadros, n, uv = globos(malla, centros)
-    return pieza(m, v, cuadros, n, uv[cuadros.ravel()])
 
 
 def relieve(lado=128):
@@ -142,29 +232,37 @@ def _disco(lado):
     return np.meshgrid(eje, eje)
 
 
-def sombrear(discos, malla, centros):
-    """Sombra de los párpados sobre cada ojo y, junto a la nariz, el rosa del lagrimal."""
-    lado, salen = discos[0].shape[0], []
-    for j, (disco, centro) in enumerate(zip(discos, centros)):
-        x, y = np.array(_disco(lado)) * DISCO
-        arriba, abajo = _abertura(malla, centro)
-        techo, suelo = (np.interp(x, b[:, 0], b[:, 2]) for b in (arriba, abajo))
-        hacia_la_nariz, ancho = x * (1 - 2 * j), arriba[:, 0] * (1 - 2 * j)
-        esquina, sien = ancho.max(), -ancho.min()
-        luz = 1 - 0.50 * np.exp(-np.maximum(techo + y, 0) / 0.0011)
-        luz *= 1 - 0.15 * np.exp(-np.maximum(-y - suelo, 0) / 0.0006)
-        luz *= 1 - 0.25 * escalon(-hacia_la_nariz, sien - 0.0045, sien)
-        fuera = escalon(np.hypot(x, y), IRIS, IRIS * 1.1)[..., None]
-        # Hacia las esquinas y pegado a los párpados, el blanco se vuelve sonrosado.
-        rosa = escalon(np.abs(x), 0.0085, 0.0120) * 0.35
-        rosa = np.maximum(rosa, 0.8 * (1 - luz))[..., None] * fuera
-        color = disco * (1 + fuera * [0.05, -0.02, -0.03]) * (1 - rosa * [0.0, 0.30, 0.32])
-        # El lagrimal solo asoma donde los párpados se juntan.
-        lagrimal = escalon(hacia_la_nariz, esquina - 0.0050, esquina - 0.0022)
-        lagrimal *= 1 - escalon(techo - suelo, 0.0040, 0.0075)
-        color = color + (np.array([0.60, 0.29, 0.25]) - color) * 0.75 * lagrimal[..., None]
-        salen.append(color * luz[..., None])
-    return np.concatenate(salen, axis=1)
+def _pintar_pelicula(bordes, disco, j, lado=256):
+    """Color y opacidad de sus dos hojas."""
+    x, y = np.array(_disco(lado)) * DISCO
+    r = np.hypot(x, y)
+    ojo = disco.reshape(lado, len(disco) // lado, lado, -1, 3).mean((1, 3))
+    blanco = np.median(ojo[r > 1.5 * IRIS], axis=0)
+    # El borde de la conjuntiva se difumina sobre el globo, que se mueve por debajo.
+    tapa = escalon(r, ASOMA - FUNDE, ASOMA)
+    color, opaco = _sombra(bordes, blanco, x, y, j)
+    return np.concatenate([color, np.where(tapa[..., None] > 0, ojo, blanco)]), np.concatenate([opaco, tapa])
+
+
+def _sombra(bordes, blanco, x, y, j):
+    """La sombra de los párpados y, junto a la nariz, el rosa del lagrimal."""
+    arriba, abajo = bordes
+    techo, suelo = (np.interp(x, b[:, 0], b[:, 2]) for b in bordes)
+    hacia_la_nariz, ancho = x * (1 - 2 * j), arriba[:, 0] * (1 - 2 * j)
+    esquina, sien = ancho.max(), -ancho.min()
+    luz = 1 - 0.50 * np.exp(-np.maximum(techo + y, 0) / 0.0011)
+    luz *= 1 - 0.15 * np.exp(-np.maximum(-y - suelo, 0) / 0.0006)
+    luz *= 1 - 0.25 * escalon(-hacia_la_nariz, sien - 0.0045, sien)
+    # Hacia las esquinas y pegado a los párpados, el blanco se vuelve sonrosado; el iris, no.
+    rosa = np.maximum(escalon(np.abs(x), 0.0085, 0.0120) * 0.35, 0.8 * (1 - luz) * escalon(np.abs(x), 0.0045, 0.0080))
+    # El lagrimal solo asoma donde los párpados se juntan.
+    lagrimal = 0.75 * escalon(hacia_la_nariz, esquina - 0.0050, esquina - 0.0022)
+    lagrimal *= 1 - escalon(techo - suelo, 0.0040, 0.0075)
+    # Una hoja solo sabe tapar: lo que deja pasar es lo del canal que más se oscurece, y el resto lo pone su color.
+    pasa = (1 - rosa[..., None] * [0.0, 0.30, 0.32]) * ((1 - lagrimal) * luz)[..., None]
+    opaco = 1 - pasa.min(-1)
+    falta = (pasa - (1 - opaco)[..., None]) * blanco + np.array([0.60, 0.29, 0.25]) * (lagrimal * luz)[..., None]
+    return np.clip(falta / np.maximum(opaco, 1e-3)[..., None], 0, 1), opaco
 
 
 def generico(lado=512):
@@ -182,6 +280,9 @@ def textura(foto, iris, lado=512):
     medio = np.bincount(anillo.ravel(), brillo.ravel()) / np.maximum(np.bincount(anillo.ravel()), 1)
     fibras = np.clip(brillo / medio[anillo], 0.6, 1.6) ** 0.8
     fibras = np.where((r > PUPILA) & (r < 0.97), fibras, 1)
+    # Al dibujo le asoma por arriba el borde de su iris, que es pardo: ahí vale la mitad de abajo, reflejada.
+    limpio = ((1 - escalon(r, 1.15, 1.35)) * (y < 0))[..., None]
+    ojo = ojo + (ojo[::-1] - ojo) * limpio
     discos = []
     for nombre in LADOS:
         perfil, blanco = _anillos(foto, iris[nombre], iris["radio"])
@@ -204,6 +305,13 @@ def textura(foto, iris, lado=512):
     return discos
 
 
+def _tinte_del_blanco(disco):
+    """El blanco del ojo es algo más cálido que el del dibujo."""
+    x, y = _disco(disco.shape[0])
+    fuera = escalon(np.hypot(x, y) / PARTE, 1, 1.1)[..., None]
+    return disco * (1 + fuera * [0.05, -0.02, -0.03])
+
+
 def _anillos(foto, centro, radio, pasos=96):
     """Color típico del iris a cada distancia, sin lo que tapan los párpados, y el del blanco."""
     angulo = np.linspace(0, 2 * math.pi, 720, endpoint=False)
@@ -221,7 +329,7 @@ def _anillos(foto, centro, radio, pasos=96):
     return perfil, np.median(muestrear(foto, x, y), axis=0)
 
 
-def _abertura(malla, centro, paso=0.00012):
+def abertura(malla, centro, paso=0.00012):
     """Bordes superior e inferior del ojo, vistos de frente: puntos desde el centro del ojo."""
     ancho, alto = int(0.044 / paso), int(0.030 / paso)
     d = np.abs(malla.v[malla.triangulos] - centro).max(1)
@@ -253,29 +361,71 @@ def _abertura(malla, centro, paso=0.00012):
     return bordes
 
 
-def pestanas(malla, centros, carpeta):
-    """Una cinta curva con pestañas dibujadas en cada borde del ojo."""
-    arriba_y_abajo = enumerate(((95, 0.45), (40, 0.55)))
-    dibujo = [_dibujar_pestanas(np.random.default_rng(k), *como) for k, como in arriba_y_abajo]
-    guardar(np.tile([0.13, 0.095, 0.08], (256, 1024, 1)), carpeta / "pestanas.png", np.concatenate(dibujo))
-    m = material("pestanas", carpeta / "pestanas.png", rugosidad=0.8, brillo=0.1, alfa="recorte", doble=True)
-    largos, filas, vertices, cuadros, uv = 36, 4, [], [], []
+def _pestanas(cierre, bordes):
+    """Una cinta curva por borde del ojo. Devuelve también dónde acaba con el ojo cerrado.
+
+    Al cerrarse, las de arriba quedan colgando del filo del párpado: ahí nacen algo más arriba, en su línea oscura,
+    para que entre ella y las pestañas no se vea el canto, que es rosado.
+    """
+    largos, filas, piezas, cerradas = 36, 4, [], []
     s, u = (x.ravel() for x in np.meshgrid(np.linspace(0, 1, largos), np.linspace(0, 1, filas)))
-    rejilla = (np.arange(filas - 1)[:, None] * largos + np.arange(largos - 1)).ravel()
-    rejilla = rejilla[:, None] + [0, 1, largos + 1, largos]
-    for centro in centros:
-        for k, (borde, largo, sube) in enumerate(zip(_abertura(malla, centro), (0.0075, 0.0036), (1, -1))):
-            t = 0.03 + 0.95 * s if centro[0] > 0 else 0.97 - 0.95 * s  # de la nariz hacia fuera
-            raiz = np.stack([np.interp(t * (len(borde) - 1), np.arange(len(borde)), c) for c in borde.T], 1)
-            abre = (raiz[:, 0] / 0.015 * 0.6)[:, None] * [1, 0, 0]
-            # Sale hacia delante y algo hacia abajo, y se curva hacia arriba (o hacia abajo la de abajo).
-            sale, acaba = abre / 2 + [0, -1, -0.12], abre + [0, -0.55, 0.62 * sube]
-            curva = sale * (u * (1 - u / 2))[:, None] + acaba * (u * u / 2)[:, None]
-            cuadros.append(rejilla + sum(map(len, vertices)))
-            vertices.append(centro + raiz + [0, -0.0001, 0.0001 * sube] + curva * largo)
-            uv.append(np.c_[s, (1 - k + 0.02 + 0.96 * u) / 2])
-    v, cuadros, uv = (np.concatenate(x) for x in (vertices, cuadros, uv))
-    return pieza(m, v, cuadros, np.tile([0.0, -1.0, 0.0], (len(v), 1)), uv[cuadros.ravel()])
+    for k, (borde, largo, sube) in enumerate(zip(bordes, (0.0075, 0.0036), (1, -1))):
+        t = 0.03 + 0.95 * s if cierre.centro[0] > 0 else 0.97 - 0.95 * s  # de la nariz hacia fuera
+        raiz = np.stack([np.interp(t * (len(borde) - 1), np.arange(len(borde)), c) for c in borde.T], 1)
+        abre = (raiz[:, 0] / 0.015 * 0.6)[:, None] * [1, 0, 0]
+        # Sale hacia delante y algo hacia abajo, y se curva hacia arriba (o hacia abajo la de abajo).
+        sale, acaba = abre / 2 + [0, -1, -0.12], abre + [0, -0.55, 0.62 * sube]
+        curva = sale * (u * (1 - u / 2))[:, None] + acaba * (u * u / 2)[:, None]
+        v = raiz + [0, -0.0001, 0.0001 * sube] + curva * largo
+        uv = np.c_[s, (1 - k + 0.02 + 0.96 * u) / 2]
+        piezas.append((cierre.centro + v, _rejilla(largos, filas), np.tile([0.0, -1.0, 0.0], (len(v), 1)), uv))
+        cerradas.append(cierre(cierre.centro + v, cierre.centro + raiz) + (SIN_CANTO if k == 0 else 0))
+    return _juntar(piezas), np.concatenate(cerradas)
+
+
+def montar(malla, centros, discos, carpeta):
+    """Todo lo de los ojos: lo que va con la piel, los dos globos y cómo se cierran.
+
+    Devuelve las piezas de la cabeza, las de cada globo respecto a su centro y el `Parpadeo`.
+    """
+    guardar(np.concatenate([_tinte_del_blanco(d) for d in discos], axis=1), carpeta / "ojos.jpg")
+    guardar(relieve(), carpeta / "ojos-relieve.png")
+    m_ojos = material(
+        "ojos", carpeta / "ojos.jpg", relieve=carpeta / "ojos-relieve.png",
+        rugosidad=0.6, brillo=0.2, barniz=BARNIZ,
+    )
+    como = enumerate(((95, 0.45), (40, 0.55)))
+    dibujo = [_dibujar_pestanas(np.random.default_rng(k), *c) for k, c in como]
+    guardar(np.tile([0.13, 0.095, 0.08], (256, 1024, 1)), carpeta / "pestanas.png", np.concatenate(dibujo))
+    m_pestanas = material("pestanas", carpeta / "pestanas.png", rugosidad=0.8, brillo=0.1, alfa="recorte", doble=True)
+
+    parpadeo, trozos, dibujos = Parpadeo(), {PELICULA: [], "pestanas": []}, []
+    for j, (centro, disco) in enumerate(zip(centros, discos)):
+        bordes, canto = abertura(malla, centro), _canto(malla, centro)
+        cierre = Cierre(malla, centro, bordes, canto, RADIO)
+        parpadeo.cierres.append(cierre)
+        pelos, cerrados = _pestanas(cierre, bordes)
+        trozos["pestanas"].append(pelos)
+        parpadeo.anotar("pestanas", pelos[0], cerrados)
+        v, *resto = _pelicula(_a_la_vista(bordes, canto), j)
+        trozos[PELICULA].append((v + centro, *resto))
+        parpadeo.anotar(PELICULA, v + centro, cierre.entre_los_parpados(v + centro))
+        dibujos.append(_pintar_pelicula(bordes, _tinte_del_blanco(disco), j))
+    color, opaco = (np.concatenate(x, axis=1) for x in zip(*dibujos))
+    guardar(color, carpeta / "ojos-sombra.png", opaco)
+    m_pelicula = material(PELICULA, carpeta / "ojos-sombra.png", rugosidad=0.6, brillo=0.2, barniz=BARNIZ, alfa="mezcla")
+    suyas = [_pieza(m, *_juntar(trozos[m.name])) for m in (m_pelicula, m_pestanas)]
+    return suyas, [_pieza(m_ojos, *_globo(j)) for j in range(2)], parpadeo
+
+
+def colgar(globos, centros):
+    """Un nodo por globo, con el origen en su centro: la app lo gira alrededor de él."""
+    for nombre, globo, centro in zip(NODOS, globos, centros):
+        objeto(nombre, [globo]).location = centro
+
+
+def _pieza(m, v, cuadros, n, uv):
+    return pieza(m, v, cuadros, n, uv[cuadros.ravel()])
 
 
 def _dibujar_pestanas(azar, cuantas, corta, ancho=1024, alto=128):

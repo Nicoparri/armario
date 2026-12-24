@@ -107,17 +107,24 @@ def en_pose(plano, altura):
 
 
 def refuerzos(lineas):
-    """Los dobladillos son dobles y van pespunteados, y el hombro lleva una cinta: se doblan y se estiran menos."""
+    """Los dobladillos son dobles y van pespunteados, y el hombro lleva una cinta: se doblan y se estiran menos.
+
+    Los estampados son láminas pegadas: la tela no se pliega por ellos y se leen enteros.
+    """
     puno, hombro = curva(lineas["puno"], 0.004), lineas["hombro"][lineas["hombro"][:, 0] < 0.24]
     lados = lineas["costado"], lineas["bajo_manga"]
 
-    def rigidez(_, p):
+    def rigidez(panel, p):
+        lamina = np.zeros(len(p))
+        for (x0, x1, y0, y1), *_ in ESTAMPADOS:
+            hondo = np.minimum(np.minimum(p[:, 0] - x0, x1 - p[:, 0]), np.minimum(p[:, 1] - y0, y1 - p[:, 1]))
+            lamina = np.maximum(lamina, escalon(hondo, -0.015, 0.01) * (panel == "delante"))
         p = np.c_[np.abs(p[:, 0]), p[:, 1]]
         cuello = np.hypot(p[:, 0] / 0.095, np.minimum(p[:, 1], 0) / 0.118) < 1.22
         bajo = (p[:, 1] < -0.715) | (distancia_a(puno, p) < DOBLADILLO)
         cinta = distancia_a(hombro, p) < 0.012
         lado = np.minimum(*(distancia_a(linea, p) for linea in lados)) < 0.010
-        return 1 + 2.0 * cuello, 1 + 25.0 * np.maximum(cuello, cinta) + 6.0 * bajo + 12.0 * lado
+        return 1 + 2.0 * cuello, 1 + 25.0 * np.maximum(cuello, cinta) + 6.0 * bajo + 12.0 * lado + 60.0 * lamina
 
     return rigidez
 
@@ -129,34 +136,41 @@ def escala(_, p):
     return np.stack([recoge, recoge], 1)
 
 
-def asentar(cosida, campo):
+def asentar(cosida, tela):
     """Atrae el cuello hacia la nuca: el punto de verdad cede y ahí no queda tieso en el aire."""
     plano, panel = cosida.por_vertice()
     nuca = np.unique(cosida.caras[cosida.panel == "detras"])
     nuca = nuca[(np.abs(plano[nuca, 0]) < 0.11) & (plano[nuca, 1] > -0.06)]
 
     def ligar(x):
-        d, n = campo(x[nuca])
+        d, n = tela.campo(x[nuca])
         x[nuca] -= 0.03 * np.maximum(d - TEJIDO.grosor - 0.002, 0)[:, None] * n
 
     return ligar
 
 
-def simular(lineas, campo, paso=0.009):
+def simular(lineas, probador, paso=0.009):
     grueso, rigidez = patron(lineas, 0.024), refuerzos(lineas)
-    x = colocar(grueso, en_pose(grueso.por_vertice()[0], ENCUADRE["origen"]), campo)
-    tela = Tela(grueso, x, TEJIDO, campo, escala, rigidez)
+    x = colocar(grueso, en_pose(grueso.por_vertice()[0], ENCUADRE["origen"]), probador.campo)
+    tela = Tela(grueso, x, TEJIDO, probador.campo, escala, rigidez)
     tela.simular(1300, 0.001, freno=10, gravedad=0.2, hinchar=True, presion=14, velocidad=0.8)
-    ligar = asentar(grueso, campo)
+    ligar = asentar(grueso, tela)
     tela.simular(800, 0.0015, freno=4, presion=(SOPLO, CINE), ligar=ligar)
     tela.simular(1100, 0.0015, freno=2, presion=(CINE, CINE), ligar=ligar)
+    # Con la malla basta, la manga y el costado no cabrían juntos bajo el brazo.
+    medio = patron(lineas, 0.015)
+    tela = Tela(medio, pasar_a(medio, grueso, tela.x), TEJIDO, probador.campo, escala, rigidez)
+    ligar = asentar(medio, tela)
+    tela.simular(300, 0.0008, freno=15, presion=(CINE, CINE), ligar=ligar)
+    pesos = probador.bajar_brazos(tela, freno=4, presion=(CINE, CINE), ligar=ligar)
+    tela.simular(800, 0.0012, freno=2, presion=(CINE, CINE), ligar=ligar)
     fino = patron(lineas, paso)
-    tela = Tela(fino, pasar_a(fino, grueso, tela.x), TEJIDO, campo, escala, rigidez)
-    ligar = asentar(fino, campo)
+    tela = Tela(fino, pasar_a(fino, medio, tela.x), TEJIDO, probador.campo, escala, rigidez)
+    ligar = asentar(fino, tela)
     tela.simular(300, 0.0004, freno=20, gravedad=0.5, ligar=ligar)
     tela.simular(1600, 0.0006, freno=2, presion=(CINE, CINE), ligar=ligar)
     tela.simular(400, 0.0006, freno=15, presion=(CINE, CINE), ligar=ligar)
-    return fino, tela.x
+    return fino, tela.x, pasar_a(fino, medio, pesos)
 
 
 def limpia(foto, toma, p):

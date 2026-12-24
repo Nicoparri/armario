@@ -4,6 +4,7 @@ Uso: blender --background --factory-startup --python tools/blender/prendas.py --
 Necesita public/models/maniqui.glb, las fotos y las marcas de privado/ropa/ y, si la prenda va
 encima de otra, el modelo de esa otra: genera antes la de debajo. Las texturas y las imágenes de
 revisión se quedan en privado/salida/. Al final comprueba que no atraviesa nada de lo que se lleva con ella.
+La prenda se cose con los brazos del maniquí abiertos, cae con ellos hasta su pose de reposo y lleva su esqueleto.
 Tarda unos cuatro minutos.
 
 Para añadir una prenda:
@@ -27,7 +28,9 @@ import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cabeza.geometria import normales  # noqa: E402
-from ropa import camiseta, colision, conjuntos, malla, pantalon, revisar, sudadera, tela  # noqa: E402
+from esqueleto import Muneco  # noqa: E402
+from ropa import camiseta, conjuntos, malla, pantalon, revisar, sudadera, tela  # noqa: E402
+from ropa.probador import Probador  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parents[2]
 MODELOS = RAIZ / "public/models"
@@ -43,17 +46,6 @@ PRENDAS = {
 }
 
 
-def campo_de(debajo):
-    """Lo que la prenda no puede atravesar: el cuerpo y las prendas que lleva debajo."""
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    campo = colision.Campo(*colision.malla_de(colision.importar(MANIQUI)))
-    for ruta in debajo:
-        suya = colision.soldar(*colision.malla_de(colision.importar(ruta)))
-        campo.unir(colision.Campo(*colision.tapar(*suya)))
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    return campo
-
-
 def main():
     ident = sys.argv[sys.argv.index("--") + 1]
     modulo, debajo = PRENDAS[ident]
@@ -66,18 +58,20 @@ def main():
     texturas = SALIDA / f"texturas-{ident}"
     texturas.mkdir(parents=True, exist_ok=True)
 
-    campo = campo_de(modelos[1:])
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    probador = Probador(Muneco(MANIQUI), [Muneco(ruta) for ruta in modelos[1:]])
     lineas = modulo.trazos(marcas)
-    simulada, x = modulo.simular(lineas, campo)
+    simulada, x, pesos = modulo.simular(lineas, probador)
     x = malla.suavizar(x, simulada.caras, 4, simulada.guias)
     tejida = modulo.patron(lineas, modulo.PASO)
+    pesos = tela.pasar_a(tejida, simulada, pesos)
     x = tela.pasar_a(tejida, simulada, x, normales(x, simulada.caras))
     # Otra vez en la malla final: el paso de una a otra deja dientes en las costuras y en los bordes.
-    x = malla.separar(malla.suavizar(x, tejida.caras, 4, tejida.guias), campo, modulo.TEJIDO.grosor)
+    x = malla.separar(malla.suavizar(x, tejida.caras, 4, tejida.guias), probador.campo, modulo.TEJIDO.grosor)
     modulo.montar(tejida, x, lineas, marcas, FOTOS, texturas)
-    malla.exportar(modelos[0])
+    malla.exportar(modelos[0], probador.muneco.donde, x, pesos)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    print(f"{ident}: {modelos[0].stat().st_size} bytes, a {revisar.holgura(modelos[0], campo) * 1000:.1f} mm")
+    print(f"{ident}: {modelos[0].stat().st_size} bytes, a {revisar.holgura(modelos[0], probador.campo) * 1000:.1f} mm")
 
     catalogo = json.loads((RAIZ / "src/catalog/catalog.json").read_text(encoding="utf-8"))
     ocultas = {articulo["id"]: articulo["hides"] for articulo in catalogo}

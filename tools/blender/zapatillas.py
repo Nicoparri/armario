@@ -19,8 +19,11 @@ sys.path.insert(0, str(RAIZ / "tools/blender"))
 
 from cabeza.escena import material, objeto, pieza  # noqa: E402
 from cabeza.imagen import a_srgb, guardar, leer  # noqa: E402
+from cabeza.geometria import escalon  # noqa: E402
 from calzado import camaras, cordones, horma, patron, revisar, tejidos  # noqa: E402
 from calzado.horma import cerrar, normales_de, rejilla  # noqa: E402
+from esqueleto import CUAL, HUESOS, Muneco, poner  # noqa: E402
+from glb import Glb  # noqa: E402
 from mathutils.bvhtree import BVHTree  # noqa: E402
 from ropa import conjuntos  # noqa: E402
 
@@ -36,6 +39,7 @@ AL_MANIQUI = np.array([[0.0, -1, 0], [1, 0, 0], [0, 0, 1]])
 COLLAR = np.r_[np.arange(118, 160), np.arange(0, 42)]  # columnas que van forradas
 ABERTURA = np.arange(40, 121)  # columnas del borde de los cordones
 COSTURAS = [4, 8, 11]  # puntos calcados de la cinta de la lengüeta en los que va cosida
+DOBLEZ = 0.022  # a cada lado de la articulación de los dedos, lo que ocupa el doblez de la suela
 
 
 def al_maniqui(p):
@@ -299,6 +303,20 @@ def vestir(marcas, vistas, fotos, z):
     return m
 
 
+def poner_huesos(ruta, donde):
+    """Al levantar el talón, la suela se dobla por donde se doblan los dedos. Lo demás va rígido con el pie."""
+    def pesos(nombre, puntos):
+        pie, punta = (CUAL[f"{hueso}_{nombre[-3:]}"] for hueso in ("pie", "punta"))
+        delante = escalon(donde[punta, 1] - puntos[:, 1], -DOBLEZ, DOBLEZ)
+        pesos = np.zeros((len(puntos), len(HUESOS)))
+        pesos[:, punta], pesos[:, pie] = delante, 1 - delante
+        return pesos
+
+    archivo = Glb(ruta)
+    poner(archivo, donde, pesos)
+    archivo.guardar(ruta)
+
+
 def main():
     TEXTURAS.mkdir(parents=True, exist_ok=True)
     marcas = json.loads((ROPA / "marcas-zapatillas.json").read_text(encoding="utf-8"))
@@ -318,6 +336,7 @@ def main():
     bpy.ops.export_scene.gltf(
         filepath=str(SALIDA), export_format="GLB", export_yup=True, export_image_format="JPEG"
     )
+    poner_huesos(SALIDA, Muneco(MANIQUI).donde)
     print(f"{SALIDA.relative_to(RAIZ)}: {SALIDA.stat().st_size} bytes")
     revisar.todo(REVISION, SALIDA, MANIQUI, vistas, fotos, al_maniqui)
     conjuntos.comprobar(SALIDA.stem)

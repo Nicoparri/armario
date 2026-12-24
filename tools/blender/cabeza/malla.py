@@ -1,9 +1,8 @@
 """Malla de la cabeza y su mapa de textura."""
 
 import numpy as np
-from mathutils.kdtree import KDTree
 
-from .geometria import ESPEJO, escalon, normales, triangular
+from .geometria import ESPEJO, arbol_de, escalon, normales, triangular
 
 
 class Malla:
@@ -21,10 +20,7 @@ class Malla:
 
     def parejas(self):
         """Vértice que ocupa el sitio opuesto a cada uno. Solo vale para una malla simétrica."""
-        arbol = KDTree(len(self.v))
-        for i, p in enumerate(self.v):
-            arbol.insert(p, i)
-        arbol.balance()
+        arbol = arbol_de(self.v)
         return np.array([arbol.find(p)[1] for p in self.v * ESPEJO])
 
     def con_forma(self, vertices):

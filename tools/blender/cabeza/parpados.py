@@ -3,7 +3,7 @@
 import numpy as np
 
 from .geometria import ESPEJO, escalon
-from .ojos import CORNEA_ALTA, IRIS, LADOS, RADIO, bordes_de_la_cuenca
+from .ojos import CORNEA_ALTA, IRIS, LADOS, RADIO, contorno
 
 HUNDIDO = 0.0070  # del entrecejo al párpado de arriba, en profundidad
 GRUESO = 0.0022  # canto del párpado de arriba
@@ -93,18 +93,10 @@ def cenir(malla, centros, lagrimales, aberturas=None):
     `lagrimales` son las esquinas de dentro, que quedan por delante de la esfera. Sin `aberturas` se
     respeta la forma que ya tiene el ojo y solo cambia la profundidad.
     """
-    borde, v = np.flatnonzero(bordes_de_la_cuenca(malla)[1]), malla.v.copy()
-    tocados = np.zeros(len(v))
+    v, tocados = malla.v.copy(), np.zeros(len(malla.v))
     for j, (centro, lagrimal) in enumerate(zip(centros, lagrimales)):
-        lado = np.sign(centro[0])
-        suyos = borde[malla.v[borde, 0] * lado > 0]
-        p = malla.v[suyos]
-        # En orden: de la nariz a la sien por arriba y de vuelta por abajo.
-        medio = (p.min(0) + p.max(0)) / 2
-        suyos = suyos[np.argsort(-np.arctan2(p[:, 2] - medio[2], (p[:, 0] - medio[0]) * lado))]
-        suyos = np.roll(suyos, -np.argmin(malla.v[suyos, 0] * lado))
-        p = malla.v[suyos]
-        fuera = np.argmax(p[:, 0] * lado)
+        suyos, fuera = contorno(malla, centro)
+        p, lado = malla.v[suyos], np.sign(centro[0])
         xz = p[:, [0, 2]]
         if aberturas:
             largo = np.r_[0, np.cumsum(np.linalg.norm(np.diff(np.r_[xz, xz[:1]], axis=0), axis=1))]

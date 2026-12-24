@@ -1,6 +1,7 @@
 """Cámaras, normales y dibujo de triángulos con numpy."""
 
 import numpy as np
+from mathutils.kdtree import KDTree
 
 ESPEJO = np.array([-1, 1, 1])
 
@@ -22,6 +23,15 @@ def normales(v, triangulos):
     for i in range(3):
         np.add.at(n, triangulos[:, i], caras)
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+
+
+def arbol_de(puntos):
+    """Para buscar los más cercanos: responde con su número."""
+    arbol = KDTree(len(puntos))
+    for i, p in enumerate(puntos):
+        arbol.insert(p, i)
+    arbol.balance()
+    return arbol
 
 
 def aristas_de(cuadros):

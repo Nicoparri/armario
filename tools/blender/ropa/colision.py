@@ -29,7 +29,7 @@ def malla_de(objetos):
 def importar(ruta):
     """Las mallas de un GLB."""
     antes = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=str(ruta))
+    bpy.ops.import_scene.gltf(filepath=str(ruta), disable_bone_shape=True)
     return [o for o in bpy.data.objects if o not in antes and o.type == "MESH"]
 
 

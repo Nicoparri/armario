@@ -1,10 +1,12 @@
 /** @jest-environment node */
 import { existsSync, readFileSync } from 'node:fs';
+import { validarCabeza } from '@/viewer/validar-glb';
 import { leerGlb } from './leer-glb';
+import { pruebasDeLosOjos } from './pruebas-de-los-ojos';
 
 const RUTA = 'privado/salida/mi-cabeza.glb';
 
-/** Contrato de `docs/arquitectura.md`, apartado 4. El archivo es privado: solo se comprueba en local. */
+/** Contrato de `docs/arquitectura.md`, apartado 6. El archivo es privado: solo se comprueba en local. */
 (existsSync(RUTA) ? describe : describe.skip)('mi-cabeza.glb', () => {
   const cargar = () => ({ cabeza: leerGlb(RUTA), maniqui: leerGlb('public/models/maniqui.glb') });
 
@@ -14,9 +16,17 @@ const RUTA = 'privado/salida/mi-cabeza.glb';
       'anchor_gafas',
       'anchor_gorra',
       'cabeza',
+      'ojo_der',
+      'ojo_izq',
       'pelo_superior',
     ]);
   });
+
+  it('la app la acepta', () => {
+    expect(validarCabeza(new Uint8Array(readFileSync(RUTA)).buffer)).toBeNull();
+  });
+
+  pruebasDeLosOjos(() => cargar().cabeza);
 
   it('no deja transformaciones pendientes en las mallas', () => {
     const { nodo } = cargar().cabeza;

@@ -9,6 +9,7 @@ import {
   type Articulo,
   type Hueco,
 } from '@/catalog/tipos';
+import { HUESOS, nodoDe } from '@/viewer/movimiento/huesos';
 import { leerGlb } from './leer-glb';
 
 const MB = 1024 * 1024;
@@ -23,6 +24,7 @@ const LIMITE: Record<Hueco, { bytes: number; triangulos: number }> = {
   muneca_izq: { bytes: MB, triangulos: 30_000 },
   muneca_der: { bytes: MB, triangulos: 30_000 },
 };
+/** Los de la ropa, que se mueve con el esqueleto. Un accesorio es rígido y cuelga de su ancla. */
 const NODOS: Partial<Record<Hueco, readonly string[]>> = {
   superior: ZONAS_SUPERIOR,
   exterior: ZONAS_SUPERIOR,
@@ -30,19 +32,33 @@ const NODOS: Partial<Record<Hueco, readonly string[]>> = {
   calzado: ZONAS_CALZADO,
 };
 
-/** Contrato de `docs/arquitectura.md`, apartado 4. */
+/** Contrato de `docs/arquitectura.md`, apartado 6. */
 describe.each(catalogo as Articulo[])('$id', ({ category, model, thumb }) => {
   const { hueco } = CATEGORIAS[category];
   const ruta = `public/${model}`;
   const abrir = () => leerGlb(ruta);
 
   it('tiene los nodos de su hueco, sin transformaciones pendientes', () => {
-    const { gltf } = abrir();
-    const nodos = NODOS[hueco];
-    if (nodos) expect(gltf.nodes.map(({ name }) => name).sort()).toEqual([...nodos].sort());
-    for (const { name, translation, rotation, scale, matrix } of gltf.nodes) {
+    const nodos = abrir().gltf.nodes.filter(({ name }) => !name.startsWith('hueso_'));
+    const zonas = NODOS[hueco];
+    if (zonas) expect(nodos.map(({ name }) => name).sort()).toEqual([...zonas].sort());
+    for (const { name, translation, rotation, scale, matrix } of nodos) {
       expect([name, translation, rotation, scale, matrix]).toEqual([name, ...Array(4).fill(undefined)]);
     }
+  });
+
+  it('se mueve con los huesos del maniquí: los mismos, en su orden y en su sitio', () => {
+    if (!NODOS[hueco]) return;
+    const { gltf } = abrir();
+    const { nodo } = leerGlb('public/models/maniqui.glb');
+    const huesos = gltf.nodes.filter(({ name }) => name.startsWith('hueso_'));
+    expect(huesos.map(({ name }) => name)).toEqual(HUESOS.map(nodoDe));
+    for (const { name, translation, rotation, scale, matrix } of huesos) {
+      const separados = translation!.map((x, eje) => Math.abs(x - nodo(name)!.translation![eje]));
+      expect([name, Math.max(...separados)]).toEqual([name, 0]);
+      expect([name, rotation, scale, matrix]).toEqual([name, ...Array(3).fill(undefined)]);
+    }
+    expect(gltf.nodes.filter((n) => 'mesh' in n).every((n) => 'skin' in n)).toBe(true);
   });
 
   it('respeta el peso y los triángulos', () => {

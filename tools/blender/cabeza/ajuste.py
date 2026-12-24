@@ -5,9 +5,8 @@ from pathlib import Path
 import bpy
 import numpy as np
 from cuerpo import activar_mpfb, unidad
-from mathutils.kdtree import KDTree
 
-from .geometria import ESPEJO, Camara, escalon, vector_de_giro
+from .geometria import ESPEJO, Camara, arbol_de, escalon, vector_de_giro
 
 FOTOS = {"frente": 0, "tres_cuartos": 32, "perfil": 88}  # giro aproximado de cada una, en grados
 CONTORNOS = [
@@ -353,10 +352,7 @@ class Ajuste:
 
         Los ojos, que son lo que más identifica, se quedan como en las fotos.
         """
-        arbol = KDTree(len(v))
-        for i, p in enumerate(self.cuerpo.base):
-            arbol.insert(p, i)
-        arbol.balance()
+        arbol = arbol_de(self.cuerpo.base)
         pareja = np.array([arbol.find(p)[1] for p in self.cuerpo.base * ESPEJO])
         cambio = v - self.partida
         cambio = (cambio + cambio[pareja] * ESPEJO) / 2

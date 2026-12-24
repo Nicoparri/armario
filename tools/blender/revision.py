@@ -62,7 +62,7 @@ def desde_la_foto(ruta, camara):
 
 def _importar(ruta):
     antes = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=str(ruta))
+    bpy.ops.import_scene.gltf(filepath=str(ruta), disable_bone_shape=True)
     return {o.name.split(".")[0]: o for o in set(bpy.data.objects) - antes}
 
 

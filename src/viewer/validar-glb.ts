@@ -63,7 +63,7 @@ function motivoDeDependencia({ extensionsRequired, buffers = [], images = [] }: 
   return null;
 }
 
-/** Contrato de `docs/arquitectura.md`, apartado 4. */
+/** Contrato de `docs/arquitectura.md`, apartado 6. */
 function motivoDeContrato({ nodes = [] }: Gltf) {
   const nodo = (nombre: string) => nodes.find(({ name }) => name === nombre);
   const mallas = ['cabeza', 'pelo_superior'].filter((n) => nodo(n)?.mesh === undefined);
