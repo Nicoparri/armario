@@ -1,0 +1,18 @@
+{
+  "captura": [0.0, 1.6, 2.5],
+  "envolvente": {
+    "tipo": "esfera",
+    "radio": 14
+  },
+  "suelo": {
+    "lado": 5
+  },
+  "sol": {
+    "direccion": [-0.0954, 0.0339, -0.9949],
+    "color": [1.3558, 0.3728, 0.0488],
+    "sombra": [0.9851, 0.9968, 0.9997],
+    "radio": 0.0286
+  },
+  "luces": [],
+  "brillo": 0
+}

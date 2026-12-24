@@ -26,3 +26,6 @@ __pycache__/
 
 # Recursos CC0 que descarga tools/blender/recursos.py
 tools/blender/recursos/
+
+# Panoramas originales de los ambientes: los descarga tools/blender/ambientes.py
+/.cache/

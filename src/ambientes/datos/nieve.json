@@ -1,0 +1,13 @@
+{
+  "captura": [0.0, 1.6, 0.0],
+  "envolvente": {
+    "tipo": "esfera",
+    "radio": 6
+  },
+  "suelo": {
+    "lado": 5
+  },
+  "sol": null,
+  "luces": [],
+  "brillo": 0
+}

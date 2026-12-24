@@ -1,0 +1,14 @@
+{
+  "captura": [1.6, 1.6, 0.0],
+  "envolvente": {
+    "tipo": "caja",
+    "min": [-12, 0, -12],
+    "max": [2.8, 30, 12]
+  },
+  "suelo": {
+    "lado": 5
+  },
+  "sol": null,
+  "luces": [],
+  "brillo": 0
+}
