@@ -2,7 +2,7 @@
 
 Cada tarea: plan corto, test, implementación, verificación y commit. **Tú** = lo que solo puedes hacer tú.
 
-## Estado de la 1.0.0 · 22 de diciembre de 2026
+## Estado de la 1.0 · 22 de diciembre de 2026
 
 | Tareas | Estado |
 |---|---|
@@ -10,6 +10,20 @@ Cada tarea: plan corto, test, implementación, verificación y commit. **Tú** =
 | T5 | Hechas la camiseta, la sudadera, el pantalón y las zapatillas. Faltan la chaqueta, la gorra, las gafas, el reloj y la pulsera: no hay fotos |
 | T6 a T10 y T12 | Hechas y probadas en Chromium, también la actualización desde la versión publicada antes. Falta probarlas en el iPhone |
 | T11 | Pendiente de fotos. La app ya admite esos artículos: huecos, capas, anclas y filtros tienen sus tests |
+
+## Versión 1.1 · 24 de diciembre de 2026
+
+| # | Tarea | Hecho cuando |
+|---|---|---|
+| M1 | Movimiento natural de pie (HU-09) | Mismo esqueleto en maniquí y ropa, comprobado por test; pies fijos y sin cruces apreciables con todas las prendas |
+| M2 | Foto del outfit y portadas (HU-04 y HU-11) | Se guarda y se comparte; las portadas se rehacen solas si cambia algo |
+| M3 | Favoritos, etiquetas y duplicar (HU-05) | Tests de datos; una base y una copia de la 1.0 se abren sin perder nada |
+| M4 | Comparar dos outfits (HU-12) | Dos avatares a la vez, en móvil y ordenador |
+| M5 | Sitios (HU-10) | Catorce, revisados por los cuatro lados en móvil y ordenador, dentro del límite de peso |
+| M6 | Nuca de mi cabeza, ojos que miran y parpadeo | Imágenes de la cabeza; la cara no cambia |
+| M7 | Interfaz nueva | Todas las pantallas revisadas en móvil, ordenador, móvil pequeño y en horizontal |
+
+**En el iPhone falta comprobar** la fluidez y el calor, compartir una foto, el uso sin conexión y la actualización desde la 1.0. La cabeza hay que volver a importarla: la que ya está sigue valiendo, pero sin la nuca nueva y sin parpadear.
 
 ## Fase 1: comprobar lo arriesgado
 

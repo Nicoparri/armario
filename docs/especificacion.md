@@ -1,6 +1,6 @@
-# Armario digital: especificación de la versión 1
+# Armario digital: especificación
 
-Estado: **aprobado** · 21 de diciembre de 2026
+Estado: 1.0 **aprobada** · 21 de diciembre de 2026. Ampliada con lo pedido para la 1.1 · 24 de diciembre de 2026
 
 ## 1. Objetivo
 
@@ -21,14 +21,16 @@ Vestir un maniquí 3D con mi estatura, unas proporciones cercanas a las mías y 
 | Datos | Outfits y cabeza en cada dispositivo, con copia de seguridad a archivo. Sin cuentas ni servidor |
 | Conexión | Tras la primera carga funciona sin conexión |
 | Filtros | Categoría, color, temporada, ocasión |
-| Estilo | Minimalista, pensado primero para el móvil |
+| Movimiento | El avatar está vivo mientras está de pie, como el personaje de un juego |
+| Sitios | Catorce fondos con su propia luz, elegidos por Claude Code. Van incluidos en la app |
+| Estilo | El avatar a pantalla completa y, encima, un vestidor: perchas, etiquetas cosidas con hilo y letra a medida. Pensado primero para el móvil |
 | Coste | 0 € |
 
 ## 3. Alcance
 
-**Dentro:** maniquí 3D, importar mi cabeza, catálogo con filtros, ropa, calzado, gorras, gafas, relojes y pulseras, outfits, copia de seguridad.
+**Dentro:** maniquí 3D, importar mi cabeza, catálogo con filtros, ropa, calzado, gorras, gafas, relojes y pulseras, outfits con favoritos y etiquetas, copia de seguridad, movimiento natural, sitios, fotos y comparar dos outfits.
 
-**Fuera:** añadir o editar artículos desde la app, prueba sobre foto, app nativa, inicio de sesión, sincronización entre dispositivos, animaciones y poses, simulación de tela en tiempo real, bolsos, mochilas, cinturones, bufandas, recomendaciones.
+**Fuera:** añadir o editar artículos desde la app, prueba sobre foto, app nativa, inicio de sesión, sincronización entre dispositivos, simulación de tela en tiempo real, bolsos, mochilas, cinturones, bufandas, calendario de uso, recomendaciones.
 
 ## 4. Catálogo
 
@@ -55,6 +57,7 @@ Cada artículo tiene: identificador, nombre, categoría, color (de 1 a 3), tempo
 
 ### HU-01. Ver mi avatar
 - Lo giro 360° y hago zoom con los dedos o el ratón; un botón vuelve a la vista inicial.
+- Toco una prenda, o su etiqueta, y la veo de cerca. Otra vez, y vuelvo a verlo entero.
 - Sin prendas aparece con una base neutra. Sin mi cabeza importada muestra la del maniquí.
 
 ### HU-02. Explorar el catálogo
@@ -71,11 +74,12 @@ Cada artículo tiene: identificador, nombre, categoría, color (de 1 a 3), tempo
 - El reloj y la pulsera se ven también con manga larga.
 
 ### HU-04. Guardar un outfit
-- Guardo la combinación con un nombre y aparece en la lista con sus miniaturas.
+- Guardo la combinación con un nombre y, si quiero, etiquetas. Aparece en la lista con una foto del avatar vestido.
 - Persiste al cerrar la app y al actualizarla.
 
 ### HU-05. Gestionar outfits
-- Abrir, renombrar, cambiar y borrar con confirmación.
+- Abrir, cambiar, duplicar y borrar con confirmación.
+- Marcar favoritos, que salen los primeros, y poner hasta seis etiquetas. La lista se filtra por unos y otras.
 - Si un artículo se retira en otra versión, el outfit se abre sin él y lo indica.
 
 ### HU-06. Importar mi cabeza
@@ -92,30 +96,49 @@ Cada artículo tiene: identificador, nombre, categoría, color (de 1 a 3), tempo
 ### HU-08. Copia de seguridad
 - Exporto outfits y cabeza a un archivo y los recupero en otro dispositivo o tras reinstalar.
 - Restaurar reemplaza todo lo que hay en el dispositivo, tras confirmar. Si el archivo no es válido, no cambia nada.
+- Las copias hechas con la 1.0 siguen valiendo.
+
+### HU-09. Un avatar vivo
+- De pie respira, cambia el peso de pierna, mira a la cámara, parpadea y de vez en cuando hace un gesto. No se repite.
+- Reacciona al cambiarle la ropa y al tocarlo.
+- Los pies no patinan y la ropa no se atraviesa de forma apreciable.
+- Si el sistema pide menos movimiento, o lo apago en Ajustes, se queda quieto.
+
+### HU-10. Elegir sitio
+- Catorce sitios, de un estudio a una azotea o un bosque. Cada uno cambia la luz sobre la ropa, el suelo, el aire y los colores de la app.
+- El elegido se recuerda, y se guarda con cada outfit.
+
+### HU-11. Foto del outfit
+- Elijo postura y formato (4:5, 9:16 o cuadrado), giro y acerco el avatar, y la comparto o la guardo.
+- La puedo poner de portada del outfit.
+
+### HU-12. Comparar
+- Veo dos outfits a la vez en el mismo sitio, giran juntos y abro el que prefiera.
 
 ## 6. Requisitos no funcionales
 
 | Área | Requisito |
 |---|---|
-| Rendimiento | 30 fps o más al girar en el iPhone; cambiar de artículo en menos de 1 s |
-| Tamaño | Descarga total ≤ 60 MB. Objetivo por artículo: ropa y calzado 1,5 MB, accesorio 0,5 MB. Máximo: ropa 3 MB, calzado 2 MB, accesorio 1 MB |
+| Rendimiento | 30 fps o más al girar en el iPhone; cambiar de artículo en menos de 1 s y sin que la imagen se pare |
+| Batería | En reposo, la mitad de fotogramas. Tras tres minutos sin usarla, el avatar descansa |
+| Tamaño | Descarga total ≤ 60 MB. Objetivo por artículo: ropa y calzado 1,5 MB, accesorio 0,5 MB. Máximo: ropa 3 MB, calzado 2 MB, accesorio 1 MB, sitio 1 MB (12 MB entre todos) |
 | Privacidad | La app no envía datos; nada personal en el repositorio ni en la web |
 | Compatibilidad | Safari en iOS 17 o posterior; Chrome, Edge y Safari de escritorio |
-| Accesibilidad | Etiquetas para lectores de pantalla, áreas táctiles de 44 px, modo claro y oscuro |
+| Accesibilidad | Etiquetas para lectores de pantalla, áreas táctiles de 44 px, modo claro y oscuro, movimiento reducido |
 | Calidad | TypeScript estricto, lint, typecheck y tests en GitHub Actions |
 
 ## 7. Qué tengo que aportar (todo en `privado/`)
 
 - **`medidas.json`:** altura, pecho, cintura, cadera, hombros (de hueso a hueso, por la espalda), largo de brazo y de pierna, contorno de cabeza, largo de pie o talla, contorno de muñeca.
 - **Cuerpo:** fotos de frente, lado y espalda con ropa ajustada.
-- **Cabeza:** fotos de la cara de frente, tres cuartos y perfil (ver `docs/arquitectura.md`, apartado 3).
+- **Cabeza:** fotos de la cara de frente, tres cuartos y perfil (ver `docs/arquitectura.md`, apartado 5).
 - **Ropa:** foto en plano por delante y por detrás, primer plano del tejido, largo y ancho.
 - **Calzado:** fotos de lado, frente, arriba y suela de una zapatilla.
 - **Accesorios:** fotos de frente y de lado, detalle y medidas principales.
 
 ## 8. Alcance realista
 
-Las prendas se reconocerán por corte, color y estampado, con una caída fija. La cara se reconoce porque lleva la textura de las fotos; el pelo es una aproximación, y la nuca y el lateral izquierdo no salen en ellas. Se valida con imágenes antes de construir la app.
+Las prendas se reconocerán por corte, color y estampado. Acompañan al cuerpo cuando se mueve, pero la tela no ondea. La cara se reconoce porque lleva la textura de las fotos; el pelo es una aproximación, y la nuca y el lateral izquierdo no salen en ellas. Se valida con imágenes antes de construir la app.
 
 ## 9. Supuestos (corrígelos si no encajan)
 
