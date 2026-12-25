@@ -7,7 +7,7 @@ Cada tarea: plan corto, test, implementación, verificación y commit. **Tú** =
 | Tareas | Estado |
 |---|---|
 | T0 a T4 | Hechas y aprobadas |
-| T5 | Hechas la camiseta, la sudadera, el pantalón y las zapatillas. Faltan la chaqueta, la gorra, las gafas, el reloj y la pulsera: no hay fotos |
+| T5 | Hechas la camiseta, la sudadera, el pantalón y las zapatillas; con la 1.2 son doce artículos. Faltan la chaqueta, la gorra, las gafas, el reloj y la pulsera: no hay fotos |
 | T6 a T10 y T12 | Hechas y probadas en Chromium, también la actualización desde la versión publicada antes. Falta probarlas en el iPhone |
 | T11 | Pendiente de fotos. La app ya admite esos artículos: huecos, capas, anclas y filtros tienen sus tests |
 
@@ -24,6 +24,17 @@ Cada tarea: plan corto, test, implementación, verificación y commit. **Tú** =
 | M7 | Interfaz nueva | Todas las pantallas revisadas en móvil, ordenador, móvil pequeño y en horizontal |
 
 **En el iPhone falta comprobar** la fluidez y el calor, compartir una foto, el uso sin conexión y la actualización desde la 1.0. La cabeza hay que volver a importarla: la que ya está sigue valiendo, pero sin la nuca nueva y sin parpadear.
+
+## Versión 1.2 · 24 de diciembre de 2026
+
+| # | Tarea | Hecho cuando |
+|---|---|---|
+| R1 | Mi cara, rehecha desde cero: forma, piel, ojos, boca, orejas, cejas, barba y pelo | Imágenes junto a las fotos y junto a la anterior, de cerca y en el visor; contrato comprobado por test |
+| R2 | Luz propia para la piel y los ojos en el visor | Test que avisa si una versión nueva de three mueve lo que toca |
+| R3 | Cuello del maniquí sin venas marcadas y sin rendijas en la junta con la cabeza | Imágenes de cerca con las dos cabezas; la junta, comprobada por test |
+| R4 | Ocho artículos nuevos: tres sudaderas, tres pantalones y dos zapatillas | Imágenes junto a las fotos; sin cruces en reposo entre los que se llevan juntos, y las cinco posturas revisadas |
+
+**En el iPhone falta comprobar** la fluidez con la cara nueva, que tiene más detalle. Hay que volver a importarla.
 
 ## Fase 1: comprobar lo arriesgado
 

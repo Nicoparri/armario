@@ -34,6 +34,7 @@ Algunas decisiones:
 - **Los sitios no son fotos de fondo.** Un panorama HDR se proyecta sobre el suelo y una envolvente, así que hay perspectiva al girar, y su misma luz ilumina la ropa. El desenfoque va horneado en la imagen: sin posproceso, para no castigar al móvil.
 - **El color lo pone el sitio**, y en el estudio la ropa. Todos los de la interfaz salen de dos, en OKLCH, y un test comprueba el contraste en cada uno.
 - **Letra a medida.** Una tipografía variable se ensancha o se estrecha para que cada nombre llene justo su etiqueta.
+- **La piel no es plástico.** Tiene su propio sombreado: el borde de las sombras es cálido, la luz no se cuela en los huecos y a contraluz enciende las orejas.
 - **Cambiar de prenda no parpadea ni para la imagen.** Lo anterior sigue a la vista hasta que lo nuevo está cargado y preparado en la tarjeta gráfica, poco a poco.
 - **Cuida la batería.** En reposo dibuja la mitad de fotogramas, adapta la resolución al dispositivo y se detiene si nadie lo usa.
 - **Un contrato para los modelos.** Unidades, nodos, zonas del cuerpo, anclas y peso están escritos en un documento, y los tests abren cada archivo para comprobarlo.
@@ -78,11 +79,13 @@ Todo sale de los scripts de `tools/blender/`, con Blender sin interfaz:
 blender --background --factory-startup --python tools/blender/<script>.py
 ```
 
+A los de ropa, calzado y sitios se les dice cuál al final: `-- <id>`.
+
 - **Maniquí** (`maniqui.py`): parte de un cuerpo de MakeHuman, lo acerca a unas medidas, lo pone en pose, le da piel y ropa interior, y lo divide en zonas para poder ocultar las que tapa la ropa.
-- **Cabeza** (`procesar_cabeza.py`): ajusta a la vez tres cámaras y los rasgos de la cara a los puntos marcados en las fotos, proyecta estas como textura y genera los ojos y el pelo.
+- **Cabeza** (`procesar_cabeza.py`): ajusta a la vez tres cámaras y los rasgos de una cara media a los puntos marcados en las fotos, la esculpe, pinta la piel con los lunares, el vello y el tono que se ven en ellas, y genera los ojos y el pelo.
 - **Ropa y calzado** (`prendas.py` y `zapatillas.py`): a partir de una foto por delante y otra por detrás de cada prenda. Un simulador de tela la cose sobre el maniquí, y comparte su esqueleto para moverse con él.
 - **Sitios** (`ambientes.py`): separa las luces de un panorama HDR, hornea el desenfoque de objetivo y mide la luz que le toca al avatar. La pasarela y el neón se modelan y se calculan enteros con Cycles.
 
 Las fotos y las medidas no están en el repositorio, así que para regenerar los modelos hay que aportar unas propias.
 
-El cuerpo base y las texturas de piel y ojos son recursos CC0 de [MakeHuman](http://www.makehumancommunity.org/), y los panoramas, de [Poly Haven](https://polyhaven.com/), también CC0.
+El cuerpo base y las texturas de piel y ojos son recursos CC0 de [MakeHuman](http://www.makehumancommunity.org/), y los panoramas, de [Poly Haven](https://polyhaven.com/), también CC0. La cara media sale de [ICT-FaceKit](https://github.com/USC-ICT/ICT-FaceKit), del USC Institute for Creative Technologies, con licencia MIT. Las letras de dos sudaderas son de [Libre Bodoni](https://github.com/googlefonts/Libre-Bodoni), con licencia SIL Open Font.

@@ -1,6 +1,6 @@
 # Armario digital: especificación
 
-Estado: 1.0 **aprobada** · 21 de diciembre de 2026. Ampliada con lo pedido para la 1.1 · 24 de diciembre de 2026
+Estado: 1.0 **aprobada** · 21 de diciembre de 2026. Ampliada con lo pedido para la 1.1 y la 1.2 · 24 de diciembre de 2026
 
 ## 1. Objetivo
 
@@ -16,7 +16,7 @@ Vestir un maniquí 3D con mi estatura, unas proporciones cercanas a las mías y 
 | Fotos e imágenes personales | Claude Code puede verlas para modelar y revisar, lo que las envía a Anthropic. No van a ningún otro servicio |
 | Aspecto | Lo más humano, realista y canónico posible, aunque se aleje un poco de mis fotos y medidas |
 | Web pública | Maniquí con una cara y una piel genéricas, sin las mías. Acepto que del modelo se pueden deducir medidas mías |
-| Catálogo | De 10 a 30 artículos, incluidos en la app. La 1.0.0 empieza con los 4 que tienen fotos: camiseta, sudadera, pantalón y zapatillas |
+| Catálogo | De 10 a 30 artículos, incluidos en la app. La 1.0.0 empezó con los 4 que tenían fotos; la 1.2.0 tiene 12: una camiseta, cuatro sudaderas, cuatro pantalones y tres zapatillas |
 | Añadir artículos | Solo publicando una versión nueva |
 | Datos | Outfits y cabeza en cada dispositivo, con copia de seguridad a archivo. Sin cuentas ni servidor |
 | Conexión | Tras la primera carga funciona sin conexión |
@@ -138,7 +138,7 @@ Cada artículo tiene: identificador, nombre, categoría, color (de 1 a 3), tempo
 
 ## 8. Alcance realista
 
-Las prendas se reconocerán por corte, color y estampado. Acompañan al cuerpo cuando se mueve, pero la tela no ondea. La cara se reconoce porque lleva la textura de las fotos; el pelo es una aproximación, y la nuca y el lateral izquierdo no salen en ellas. Se valida con imágenes antes de construir la app.
+Las prendas se reconocerán por corte, color y estampado. Acompañan al cuerpo cuando se mueve, pero la tela no ondea. La cara se reconoce por su forma y por lo que sale de las fotos (los lunares, las cejas y el vello); la piel está pintada, el pelo es una aproximación, y la nuca y el lateral izquierdo no salen en ellas. Se valida con imágenes antes de construir la app.
 
 ## 9. Supuestos (corrígelos si no encajan)
 
