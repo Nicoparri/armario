@@ -11,6 +11,7 @@ import { guardarPortada } from '@/estado/portadas';
 import { preferir, usePreferencias } from '@/estado/preferencias';
 import { iniciarVestidor, useVestidor } from '@/estado/vestidor';
 import { boton, escribir, pintar, pulsar, texto } from '@/pruebas/pantalla';
+import { reposar } from '@/pruebas/reposar';
 import { Outfits } from './outfits';
 
 jest.mock('@/viewer/modelos', () => ({ cargarModelo: () => Promise.resolve(), cerrarSobrantes: () => {} }));
@@ -103,7 +104,7 @@ it('una portada que deja de verse se vuelve a abrir', async () => {
   const imagen = document.querySelector<HTMLImageElement>('img[src="blob:0"]')!;
   await act(async () => {
     imagen.dispatchEvent(new Event('error'));
-    await new Promise((seguir) => setTimeout(seguir, 50));
+    await reposar();
   });
   expect(document.querySelector('img[src="blob:1"]')).not.toBeNull();
 });

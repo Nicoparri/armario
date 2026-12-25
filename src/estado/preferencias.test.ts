@@ -8,14 +8,15 @@ function abrirApp() {
   const { guardarPreferencia, leerPreferencias } =
     jest.requireActual<typeof import('@/db/preferencias')>('@/db/preferencias');
   const app = jest.requireActual<typeof import('./preferencias')>('./preferencias');
+  const { reposar } = jest.requireActual<typeof import('@/pruebas/reposar')>('@/pruebas/reposar');
   return {
     ...app,
+    reposar,
     guardarEnOtra: guardarPreferencia,
     enLaBase: leerPreferencias,
     elegidas: () => app.usePreferencias.getState(),
   };
 }
-const reposar = () => new Promise((seguir) => setTimeout(seguir, 20));
 
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
@@ -28,7 +29,7 @@ it('sin nada guardado son las de fábrica, y leerlas no escribe nada', async () 
   const deFabrica = { ambiente: 'estudio', movimiento: 'auto' };
   expect(app.elegidas()).toEqual(deFabrica);
   await app.iniciarPreferencias(() => {});
-  await reposar();
+  await app.reposar();
   expect(app.elegidas()).toEqual(deFabrica);
   expect(await app.enLaBase()).toEqual({});
 });
@@ -38,7 +39,7 @@ it('guarda cada cambio y lo recupera al volver a abrir', async () => {
   await app.iniciarPreferencias(() => {});
   app.preferir({ ambiente: 'loft' });
   app.preferir({ movimiento: 'quieto' });
-  await reposar();
+  await app.reposar();
   expect(await app.enLaBase()).toEqual({ ambiente: 'loft', movimiento: 'quieto' });
 
   const otraVez = abrirApp();
@@ -46,7 +47,7 @@ it('guarda cada cambio y lo recupera al volver a abrir', async () => {
   expect(otraVez.elegidas()).toEqual({ ambiente: 'loft', movimiento: 'quieto' });
   // También se puede volver a las de fábrica.
   otraVez.preferir({ ambiente: 'estudio', movimiento: 'auto' });
-  await reposar();
+  await otraVez.reposar();
   expect(await otraVez.enLaBase()).toEqual({ ambiente: 'estudio', movimiento: 'auto' });
 });
 
@@ -55,7 +56,7 @@ it('no pisa lo que otra pestaña haya elegido si aquí no ha cambiado', async ()
   await app.iniciarPreferencias(() => {});
   await app.guardarEnOtra('ambiente', 'playa');
   app.preferir({ movimiento: 'quieto' });
-  await reposar();
+  await app.reposar();
   expect(await app.enLaBase()).toEqual({ ambiente: 'playa', movimiento: 'quieto' });
 });
 
@@ -77,11 +78,11 @@ it('si no se pueden leer, no las sobrescribe, y al conseguirlo gana lo elegido e
   await expect(app.iniciarPreferencias(() => {})).rejects.toThrow('pasajero');
   leer.mockRestore();
   app.preferir({ ambiente: 'nieve' });
-  await reposar();
+  await app.reposar();
   expect(await app.enLaBase()).toEqual({ ambiente: 'loft', movimiento: 'quieto' });
 
   await app.iniciarPreferencias(() => {});
-  await reposar();
+  await app.reposar();
   const esperadas = { ambiente: 'nieve', movimiento: 'quieto' };
   expect(app.elegidas()).toEqual(esperadas);
   expect(await app.enLaBase()).toEqual(esperadas);
@@ -95,7 +96,7 @@ it('si no se pueden guardar, avisa una sola vez y se siguen usando', async () =>
     throw new DOMException('lleno', 'QuotaExceededError');
   });
   for (const ambiente of ['loft', 'metro', 'neon']) app.preferir({ ambiente });
-  await reposar();
+  await app.reposar();
   expect(avisar).toHaveBeenCalledTimes(1);
   expect(app.elegidas().ambiente).toBe('neon');
 });
@@ -109,7 +110,7 @@ it('volver a leerlas no hace que cada cambio se guarde ni se avise dos veces', a
     throw new DOMException('lleno', 'QuotaExceededError');
   });
   app.preferir({ ambiente: 'loft' });
-  await reposar();
+  await app.reposar();
   expect(guardar).toHaveBeenCalledTimes(1);
   expect(avisar).toHaveBeenCalledTimes(1);
 });

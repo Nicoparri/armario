@@ -5,6 +5,7 @@ import { base } from '@/db/base';
 import { CopiaNoValida, escribirCopia, leerContenido } from '@/db/copia';
 import { outfit } from '@/db/outfits-de-prueba';
 import { leerPreferencias } from '@/db/preferencias';
+import { reposar } from '@/pruebas/reposar';
 import { crearCabeza } from '@/viewer/glb-de-prueba';
 import { importarCabeza, useCabeza } from './cabeza';
 import { abrirCopia, exportarCopia, nombreDeCopia, restaurarCopia } from './copia';
@@ -25,7 +26,6 @@ const archivo = (nombre: string, datos: ArrayBuffer | string) =>
     arrayBuffer: jest.fn(async () => datos),
     text: async () => datos,
   }) as unknown as File;
-const reposar = () => new Promise((seguir) => setTimeout(seguir, 20));
 
 beforeEach(async () => {
   mockCargar.mockReset().mockResolvedValue({});

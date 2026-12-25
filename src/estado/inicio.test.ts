@@ -4,6 +4,7 @@ import { cambiarOutfit, guardarOutfit } from '@/db/outfits';
 import { outfit } from '@/db/outfits-de-prueba';
 import * as portadas from '@/db/portadas';
 import { guardarPreferencia } from '@/db/preferencias';
+import { reposar } from '@/pruebas/reposar';
 import { iniciar, leerGuardado, useInicio } from './inicio';
 import { useOutfits } from './outfits';
 import { usePortadas } from './portadas';
@@ -18,7 +19,6 @@ const portada = (firma: string) => ({
   firma,
   propia: false,
 });
-const reposar = () => new Promise((seguir) => setTimeout(seguir, 20));
 
 beforeAll(async () => {
   Object.assign(URL, { createObjectURL: () => 'blob:portada', revokeObjectURL: () => {} });

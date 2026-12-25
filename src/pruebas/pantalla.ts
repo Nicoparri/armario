@@ -1,7 +1,7 @@
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { base } from '@/db/base';
+import { reposar } from './reposar';
 
 const zona = document.body.appendChild(document.createElement('div'));
 
@@ -22,22 +22,6 @@ export function boton(nombre: string): HTMLButtonElement {
   const elegido = encontrados.at(-1);
   if (!elegido) throw new Error(`No hay ningún botón «${nombre}» en: ${texto()}`);
   return elegido;
-}
-
-const unaVuelta = () => new Promise((seguir) => setTimeout(seguir));
-
-/**
- * Espera a que termine lo que se guarda en la base: una lectura de todo va detrás de lo pendiente.
- * Con una espera fija, fallaría a veces con el ordenador cargado.
- */
-async function reposar() {
-  // Dos veces: al acabar de guardar se suele leer o guardar algo más.
-  for (let i = 0; i < 2; i++) {
-    await unaVuelta();
-    const db = await base();
-    await db.transaction(db.objectStoreNames).done;
-  }
-  await unaVuelta();
 }
 
 export const pulsar = (nombre: string) =>

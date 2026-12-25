@@ -3,6 +3,8 @@ import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
 
+import { lecturas } from './reposar';
+
 /**
  * Lo que le falta a jsdom para probar pantallas. Se importa lo primero, antes que ningún
  * componente: las hojas de estilo se sustituyen al importarse este archivo.
@@ -15,12 +17,14 @@ for (const ruta of readdirSync(FUENTES, { recursive: true, encoding: 'utf8' })) 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 globalThis.structuredClone ??= (valor: unknown) => deserialize(serialize(valor));
 Blob.prototype.arrayBuffer ??= function (this: Blob) {
-  return new Promise((seguir, fallar) => {
+  const lectura = new Promise<ArrayBuffer>((seguir, fallar) => {
     const lector = new FileReader();
     lector.onload = () => seguir(lector.result as ArrayBuffer);
     lector.onerror = () => fallar(lector.error);
     lector.readAsArrayBuffer(this);
-  });
+  }).finally(() => lecturas.delete(lectura));
+  lecturas.add(lectura);
+  return lectura;
 };
 if (!('randomUUID' in crypto)) {
   Object.assign(crypto, { randomUUID: () => `id-${Math.random().toString(36).slice(2)}` });

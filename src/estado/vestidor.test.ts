@@ -2,6 +2,7 @@ import '@/pruebas/entorno';
 
 import { buscarArticulo } from '@/catalog/catalogo';
 import { guardarSesion, leerSesion } from '@/db/sesion';
+import { reposar } from '@/pruebas/reposar';
 import { iniciarVestidor, quitar, tocar, useVestidor } from './vestidor';
 
 const sudadera = buscarArticulo('sudadera-nike-just-do-it')!;
@@ -16,8 +17,6 @@ it('quita solo los artículos indicados', () => {
   quitar([zapatillas.id]);
   expect(useVestidor.getState()).toEqual({ puesto: {}, outfitId: null });
 });
-
-const reposar = () => new Promise((seguir) => setTimeout(seguir, 50));
 
 it('si no se puede leer lo que llevaba puesto, no lo sobrescribe', async () => {
   const anterior = { puesto: { superior: sudadera.id }, outfitId: null };
