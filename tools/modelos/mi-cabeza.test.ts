@@ -26,7 +26,7 @@ const RUTA = 'privado/salida/mi-cabeza.glb';
     expect(validarCabeza(new Uint8Array(readFileSync(RUTA)).buffer)).toBeNull();
   });
 
-  pruebasDeLosOjos(() => cargar().cabeza);
+  pruebasDeLosOjos(() => cargar().cabeza, 0.0175);
 
   it('no deja transformaciones pendientes en las mallas', () => {
     const { nodo } = cargar().cabeza;
@@ -39,6 +39,18 @@ const RUTA = 'privado/salida/mi-cabeza.glb';
   it('guarda el tono de piel en la cabeza', () => {
     const { nodo } = cargar().cabeza;
     expect(nodo('cabeza')!.extras?.tono_piel).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
+  it('dice cuánta luz llega a cada punto de la piel', () => {
+    const { gltf } = cargar().cabeza;
+    const pieles = gltf.materials!.filter(({ name }) => name.startsWith('piel'));
+    expect(pieles.length).toBeGreaterThan(0);
+    for (const { occlusionTexture, pbrMetallicRoughness } of pieles) {
+      expect(occlusionTexture).toEqual(pbrMetallicRoughness!.metallicRoughnessTexture);
+      // El mapa pintado es JPEG. El que rehace Blender al exportar es PNG y no la lleva.
+      const { source } = gltf.textures![occlusionTexture!.index];
+      expect(gltf.images![source].mimeType).toBe('image/jpeg');
+    }
   });
 
   it('encaja en el cuello del maniquí', () => {

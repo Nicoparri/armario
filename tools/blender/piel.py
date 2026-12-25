@@ -5,7 +5,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 from cabeza.geometria import aristas_de, dibujar, escalon, triangular
-from cabeza.imagen import a_lineal, a_srgb, con_margen, leer
+from cabeza.imagen import a_lineal, a_srgb, con_margen, desenfocar, leer
 from recursos import recurso
 
 LADO = 2048
@@ -17,16 +17,26 @@ SOMBRA = 0.6  # cuánto oscurecen los pliegues
 RELIEVE = 0.8  # fuerza del mapa de normales
 # En la textura, la cara está tumbada desde esta columna, y esta fila la parte en dos mitades iguales.
 CARA, EJE = 0.63, 0.5168
+CUELLO = np.s_[60:280, 660:920]  # sus filas y columnas con la parte de delante del cuello
+LISO = 110  # filas más abajo no hay venas
 
 
-def oclusion(v, cuadros, n, rayos=40, alcance=0.22):
-    """De 0 a 1, cuánta luz ambiente llega a cada vértice."""
+def reflejo(gltf):
+    """La piel brilla la mitad de refilón, con el mismo reflejo de frente: si no, los bordes se verían blancos."""
+    for m in gltf["materials"]:
+        if m["name"].startswith("piel"):
+            brillo = m["extensions"]["KHR_materials_specular"]
+            brillo.update(specularFactor=brillo["specularFactor"] / 2, specularColorFactor=[2.0] * 3)
+
+
+def oclusion(v, cuadros, n, rayos=40, alcance=0.22, cuantos=None):
+    """De 0 a 1, cuánta luz ambiente llega a cada vértice, o a los `cuantos` primeros."""
     arbol = BVHTree.FromPolygons(v.tolist(), cuadros.tolist())
     azar = np.random.default_rng(2)
     radio, giro = np.sqrt((np.arange(rayos) + 0.5) / rayos), np.arange(rayos) * 2.399963
     local = np.c_[radio * np.cos(giro), radio * np.sin(giro), np.sqrt(1 - radio**2)]
-    luz = np.empty(len(v))
-    for i, (p, normal) in enumerate(zip(v, n)):
+    luz = np.ones(len(v))
+    for i, (p, normal) in enumerate(zip(v[:cuantos], n[:cuantos])):
         a = np.cross(normal, [1, 0, 0] if abs(normal[0]) < 0.8 else [0, 1, 0])
         a /= np.linalg.norm(a)
         c, s = np.cos(t := azar.uniform(0, 6.28)), np.sin(t)
@@ -43,7 +53,7 @@ def oclusion(v, cuadros, n, rayos=40, alcance=0.22):
     for _ in range(2):
         suma = np.bincount(a, luz[b], len(v)) + np.bincount(b, luz[a], len(v))
         luz = (luz + suma / vecinos) / 2
-    return luz
+    return luz[:cuantos]
 
 
 def en_la_textura(valores, cuadros, uv, lado=LADO // 2):
@@ -82,9 +92,23 @@ def sin_cicatrices(n, en_la_cara):
     return n + (simetrica - n) * en_la_cara * (np.arange(LADO) > CARA * LADO)[:, None]
 
 
+def sin_venas(n):
+    """El cuello trae unas tan marcadas que parecen cicatrices: ahí van la forma de alrededor y el grano de más abajo."""
+    trozo, otro = n[CUELLO], np.roll(n, -LISO, 0)[CUELLO]
+    fuerza = np.sqrt(desenfocar(((trozo - desenfocar(trozo, 12)) ** 2).sum(-1, keepdims=True), 4))
+    venas = escalon(fuerza / np.median(fuerza), 0.9, 1.3)
+    venas = escalon(desenfocar(venas, 3), 0.05, 0.45)
+    forma = desenfocar(trozo * (1 - venas), 10) / np.maximum(desenfocar(1 - venas, 10), 1e-3)
+    grano = otro - desenfocar(otro, 2)
+    alto, ancho = (np.minimum(i := np.arange(k), i[::-1]) for k in trozo.shape[:2])
+    borde = escalon(np.minimum(alto[:, None], ancho), 16, 40)[..., None]
+    n[CUELLO] += (forma + grano - trozo) * venas * borde
+    return n
+
+
 def relieve(fuerza, en_la_cara):
     """Mapa de normales suavizado. Las dos van de 0 a 1 en cada píxel."""
-    n = sin_cicatrices(leer(recurso("piel-relieve.png")) * 2 - 1, en_la_cara)
+    n = sin_venas(sin_cicatrices(leer(recurso("piel-relieve.png")) * 2 - 1, en_la_cara))
     n[..., :2] *= RELIEVE * fuerza
     n /= np.linalg.norm(n, axis=-1, keepdims=True)
     return n / 2 + 0.5

@@ -7,14 +7,17 @@ type MallaQuePestanea = {
   primitives: { targets?: Destino[]; material: number; attributes: { POSITION: number } }[];
 };
 
-/** Algo más que el radio de un ojo, en metros. */
-const GLOBO = 0.0135;
-
-/** Lo que comparten la cara genérica y la importada: los ojos se giran y los párpados se cierran. */
-export function pruebasDeLosOjos(abrir: () => ReturnType<typeof leerGlb>) {
+/**
+ * Lo que comparten la cara genérica y la importada: los ojos se giran y los párpados se cierran.
+ * `radio` es lo que no puede pasar cada globo, en metros.
+ */
+export function pruebasDeLosOjos(abrir: () => ReturnType<typeof leerGlb>, radio: number) {
   it('trae los ojos sueltos, sin giro y con el origen en el centro de cada globo', () => {
     const { nodo, caja } = abrir();
-    for (const [nombre, signo] of [['ojo_izq', 1], ['ojo_der', -1]] as const) {
+    for (const [nombre, signo] of [
+      ['ojo_izq', 1],
+      ['ojo_der', -1],
+    ] as const) {
       const { translation, rotation, scale, matrix } = nodo(nombre)!;
       expect([nombre, rotation, scale, matrix]).toEqual([nombre, ...Array(3).fill(undefined)]);
       expect(translation![0] * signo).toBeGreaterThan(0.02);
@@ -22,13 +25,15 @@ export function pruebasDeLosOjos(abrir: () => ReturnType<typeof leerGlb>) {
       const { min, max } = caja(nombre);
       expect(max[2]).toBeGreaterThan(-min[2]); // el iris, hacia +Z
       for (const eje of [0, 1]) expect(min[eje] + max[eje]).toBeCloseTo(0, 3);
-      for (const eje of [0, 1, 2]) expect(Math.max(-min[eje], max[eje])).toBeLessThan(GLOBO);
+      for (const eje of [0, 1, 2]) expect(Math.max(-min[eje], max[eje])).toBeLessThan(radio);
     }
   });
 
   it('cierra los párpados con «parpadeo»: baja el de arriba y sube algo el de abajo', () => {
     const { gltf, nodo } = abrir();
-    const { weights, extras, primitives } = gltf.meshes[nodo('cabeza')!.mesh!] as unknown as MallaQuePestanea;
+    const { weights, extras, primitives } = gltf.meshes[
+      nodo('cabeza')!.mesh!
+    ] as unknown as MallaQuePestanea;
     expect(extras?.targetNames).toEqual(['parpadeo']);
     expect(weights).toEqual([0]);
 

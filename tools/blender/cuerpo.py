@@ -185,7 +185,8 @@ class Cuerpo:
 
     # --- medidas ---------------------------------------------------------------------------
 
-    def corte(self, v, punto, normal, aristas):
+    @staticmethod
+    def corte(v, punto, normal, aristas):
         """Puntos donde un plano corta la malla, en coordenadas del propio plano."""
         normal = unidad(normal)
         d = (v - punto) @ normal

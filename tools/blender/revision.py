@@ -6,6 +6,7 @@ import bpy
 import numpy as np
 from cabeza.escena import tenir
 from cabeza.imagen import guardar, leer
+from cabeza.ojos import NODOS
 from mathutils import Matrix, Vector
 from piel import MEDIA
 
@@ -153,7 +154,7 @@ def cabeza(carpeta, ruta_cabeza, ruta_maniqui, tono, camaras, fotos):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     maniqui = _importar(ruta_maniqui)
     accesorios = _accesorios(*(maniqui[n] for n in ("cabeza", "anchor_gorra", "anchor_gafas")))
-    for nombre in ("cabeza", "anchor_gorra", "anchor_gafas"):
+    for nombre in ("cabeza", "anchor_gorra", "anchor_gafas", *NODOS):
         bpy.data.objects.remove(maniqui[nombre])
     tenir(bpy.data.materials["piel"], np.divide(tono, MEDIA))
     mia = _importar(ruta_cabeza)

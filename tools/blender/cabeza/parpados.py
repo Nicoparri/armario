@@ -1,9 +1,9 @@
-"""Párpados: les da la abertura de las fotos y los ciñe al globo del ojo."""
+"""Ciñe los párpados del maniquí al globo del ojo."""
 
 import numpy as np
 
-from .geometria import ESPEJO, escalon
-from .ojos import CORNEA_ALTA, IRIS, LADOS, RADIO, contorno
+from .geometria import escalon
+from .ojos import IRIS, RADIO, contorno
 
 HUNDIDO = 0.0070  # del entrecejo al párpado de arriba, en profundidad
 GRUESO = 0.0022  # canto del párpado de arriba
@@ -26,47 +26,6 @@ def centrar(iris, entrecejo):
     return [np.array([p[0], fondo, p[2]]) for p in iris]
 
 
-def aberturas_de_la_foto(camara, marcas, iris, centros):
-    """Contorno marcado de cada ojo, en metros desde el centro: arriba y abajo, de la nariz a la sien."""
-    salen = []
-    for lado, centro in zip(LADOS, centros):
-        origen = camara.posicion
-        pixeles = [np.array(marcas[lado][borde], float) for borde in ("arriba", "abajo")]
-
-        def en_el_ojo(pixel, y):
-            rayo = camara.rayo(pixel)
-            return (origen + rayo * (y - origen[1]) / rayo[1])[[0, 2]]
-
-        medio = en_el_ojo(iris[lado], centro[1] - CORNEA_ALTA)
-        bordes = []
-        for curva, abre in zip(pixeles, (max, min)):
-            puntos = []
-            for pixel in curva:
-                p = en_el_ojo(pixel, centro[1] - RADIO) - medio
-                for _ in range(3):
-                    fondo = centro[1] - _bajo_el_parpado(np.hypot(*p))
-                    p = en_el_ojo(pixel, fondo) - medio
-                # El canto tapa parte del ojo según de dónde se mire: ni él ni el fondo invaden la foto.
-                puntos.append([p[0], abre(p[1], (en_el_ojo(pixel, fondo - GRUESO) - medio)[1])])
-            bordes.append(np.array(puntos))
-        salen.append(bordes)
-    return salen
-
-
-def igualar(aberturas):
-    """La misma abertura en los dos ojos: el promedio de uno y el reflejo del otro."""
-    der, izq = ([_repartir(b, 40) for b in bordes] for bordes in aberturas)
-    der = [(d + i * ESPEJO[[0, 2]]) / 2 for d, i in zip(der, izq)]
-    return [der, [d * ESPEJO[[0, 2]] for d in der]]
-
-
-def _repartir(curva, donde):
-    """Puntos de una curva según el camino recorrido: `donde` va de 0 a 1 o dice cuántos."""
-    donde = np.linspace(0, 1, donde) if np.isscalar(donde) else donde
-    largo = np.r_[0, np.cumsum(np.linalg.norm(np.diff(curva, axis=0), axis=1))]
-    return np.stack([np.interp(donde * largo[-1], largo, c) for c in curva.T], 1)
-
-
 def _alisar(p, veces=3):
     for _ in range(veces):
         p = (np.roll(p, 1, 0) + 2 * p + np.roll(p, -1, 0)) / 4
@@ -87,23 +46,16 @@ def _planchar(v, cuadros, zona, veces=30):
     return v
 
 
-def cenir(malla, centros, lagrimales, aberturas=None):
-    """Mueve el borde de los párpados a su sitio y reparte el cambio por la piel de alrededor.
+def cenir(malla, centros, lagrimales):
+    """Lleva el borde de los párpados a la profundidad del globo y reparte el cambio por la piel de alrededor.
 
-    `lagrimales` son las esquinas de dentro, que quedan por delante de la esfera. Sin `aberturas` se
-    respeta la forma que ya tiene el ojo y solo cambia la profundidad.
+    `lagrimales` son las esquinas de dentro, que quedan por delante de la esfera.
     """
     v, tocados = malla.v.copy(), np.zeros(len(malla.v))
-    for j, (centro, lagrimal) in enumerate(zip(centros, lagrimales)):
+    for centro, lagrimal in zip(centros, lagrimales):
         suyos, fuera = contorno(malla, centro)
         p, lado = malla.v[suyos], np.sign(centro[0])
         xz = p[:, [0, 2]]
-        if aberturas:
-            largo = np.r_[0, np.cumsum(np.linalg.norm(np.diff(np.r_[xz, xz[:1]], axis=0), axis=1))]
-            arriba = largo[: fuera + 1] / largo[fuera]
-            abajo = (largo[-1] - largo[fuera + 1 : -1]) / (largo[-1] - largo[fuera])
-            xz = np.r_[_repartir(aberturas[j][0], arriba), _repartir(aberturas[j][1], abajo)]
-            xz = _alisar(xz) + centro[[0, 2]]
         r = np.linalg.norm(xz - centro[[0, 2]], axis=1)
         y = centro[1] - _bajo_el_parpado(np.minimum(r, 0.93 * RADIO)) - 0.0001
         hacia_la_nariz = escalon((centro[0] - xz[:, 0]) * lado, 0.0065, 0.0125)

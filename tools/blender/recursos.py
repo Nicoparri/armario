@@ -1,6 +1,6 @@
-"""Texturas y piezas CC0 de MakeHuman que usan los modelos.
+"""Lo que usan los modelos y viene de fuera: texturas y piezas CC0 de MakeHuman, y la cara de ICT-FaceKit (MIT).
 
-La primera vez se descargan de los paquetes oficiales a `tools/blender/recursos/`, que no va
+La primera vez se descarga de los sitios oficiales a `tools/blender/recursos/`, que no va
 en git. Solo se bajan los archivos necesarios y se comprueba su huella.
 """
 
@@ -8,7 +8,10 @@ import hashlib
 import io
 import urllib.request
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import numpy as np
 
 CARPETA = Path(__file__).resolve().parent / "recursos"
 PAQUETES = "https://files.makehumancommunity.org/asset_packs/"
@@ -48,6 +51,12 @@ ARCHIVOS = {
     ),
 }
 
+# La cara del USC Institute for Creative Technologies, en una revisión fija: la malla media, sus formas de identidad y
+# el parpadeo de cada ojo. La huella es la de todos los archivos seguidos.
+ICT = "https://raw.githubusercontent.com/USC-ICT/ICT-FaceKit/da5f95a607f5e6b37755b38d3385d7f2853732e5/FaceXModel/"
+FORMAS_ICT = ("generic_neutral_mesh", *(f"identity{i:03d}" for i in range(100)), "eyeBlink_L", "eyeBlink_R")
+HUELLA_ICT = "7c353fb4f5155840cc73ed4616a1dd0e4d8b086072b56e7f15673df74e15363f"
+
 
 class _Remoto(io.RawIOBase):
     """Archivo remoto que se lee por trozos, para no descargar el paquete entero."""
@@ -84,10 +93,49 @@ class _Remoto(io.RawIOBase):
         return len(datos)
 
 
+def _cara_de_ict(ruta):
+    """Baja las mallas, que son 260 MB de texto, y las guarda como matrices."""
+
+    def bajar(forma):
+        with urllib.request.urlopen(f"{ICT}{forma}.obj") as respuesta:
+            return respuesta.read()
+
+    with ThreadPoolExecutor(8) as hilos:
+        archivos = list(hilos.map(bajar, FORMAS_ICT))
+    if hashlib.sha256(b"".join(archivos)).hexdigest() != HUELLA_ICT:
+        raise SystemExit("La cara de ICT-FaceKit no es la esperada")
+    lineas = [archivo.decode().splitlines() for archivo in archivos]
+    uv, caras, materiales, cual = [], [], [], []
+    for linea in lineas[0]:
+        tipo, *datos = linea.split() or [""]
+        if tipo == "vt":
+            uv.append(datos[:2])
+        elif tipo == "usemtl":
+            materiales.append(datos[0])
+        elif tipo == "f":
+            esquinas = [[int(n) - 1 for n in esquina.split("/")[:2]] for esquina in datos]
+            caras.append(esquinas + [esquinas[-1]] * (4 - len(esquinas)))
+            cual.append(len(materiales) - 1)
+    caras = np.array(caras, np.int32)
+    formas = {
+        forma: np.array([linea.split()[1:4] for linea in suyas if linea.startswith("v ")], np.float32)
+        for forma, suyas in zip(FORMAS_ICT, lineas)
+    }
+    np.savez(
+        ruta, uv=np.array(uv, np.float32), cuadros=caras[..., 0], cuadros_uv=caras[..., 1],
+        material=np.array(cual), materiales=np.array(materiales), **formas,
+    )
+
+
 def recurso(nombre):
     """Ruta local de un recurso; lo descarga si falta."""
-    paquete, interior, huella = ARCHIVOS[nombre]
     ruta = CARPETA / nombre
+    if nombre == "ict.npz":
+        if not ruta.exists():
+            CARPETA.mkdir(exist_ok=True)
+            _cara_de_ict(ruta)
+        return ruta
+    paquete, interior, huella = ARCHIVOS[nombre]
     if not ruta.exists():
         remoto = io.BufferedReader(_Remoto(PAQUETES + paquete), 1 << 20)
         with zipfile.ZipFile(remoto) as archivo:

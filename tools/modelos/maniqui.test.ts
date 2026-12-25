@@ -19,8 +19,9 @@ const ANCLAS = ['anchor_gorra', 'anchor_gafas', 'anchor_muneca_izq', 'anchor_mun
 
 /** Contrato de `docs/arquitectura.md`, apartado 6. No comprueba ni contiene medidas personales. */
 describe('maniqui.glb', () => {
-  const { gltf, json, bytes, nodo, caja, triangulos } = leerGlb(RUTA);
-  const centro = (nombre: string, eje: number) => (caja(nombre).min[eje] + caja(nombre).max[eje]) / 2;
+  const { gltf, json, bytes, nodo, puntos, caja, triangulos } = leerGlb(RUTA);
+  const centro = (nombre: string, eje: number) =>
+    (caja(nombre).min[eje] + caja(nombre).max[eje]) / 2;
   const esHueso = ({ name }: { name: string }) => name.startsWith('hueso_');
 
   it('tiene exactamente las zonas, los ojos y las anclas del contrato', () => {
@@ -41,12 +42,30 @@ describe('maniqui.glb', () => {
     expect(conPiel.sort()).toEqual(ZONAS.filter((zona) => zona !== 'cabeza').sort());
   });
 
-  pruebasDeLosOjos(() => leerGlb(RUTA));
+  it('tapa por dentro del cuello su junta con la cabeza, que se mueve aparte', () => {
+    const clave = (p: number[]) => p.map((x) => x.toFixed(5)).join();
+    const cabeza = new Set(puntos('cabeza').map(clave));
+    const cuello = puntos('cuello');
+    const junta = cuello.filter((p) => cabeza.has(clave(p)));
+    expect(junta.length).toBeGreaterThan(20);
+    for (const p of junta) {
+      const lejos = (q: number[]) => Math.hypot(...q.map((x, eje) => x - p[eje]));
+      // Una fila de la tira por encima y otra por debajo.
+      expect(
+        cuello.filter((q) => Math.abs(lejos(q) - 0.0025) < 0.0001).length,
+      ).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  pruebasDeLosOjos(() => leerGlb(RUTA), 0.0135);
 
   it('no deja transformaciones pendientes en las zonas', () => {
     for (const zona of ZONAS) {
       const { translation, rotation, scale, matrix } = nodo(zona)!;
-      expect([zona, translation, rotation, scale, matrix]).toEqual([zona, ...Array(4).fill(undefined)]);
+      expect([zona, translation, rotation, scale, matrix]).toEqual([
+        zona,
+        ...Array(4).fill(undefined),
+      ]);
     }
   });
 
@@ -69,7 +88,10 @@ describe('maniqui.glb', () => {
   it('está de pie y relajado: los brazos cuelgan algo separados del cuerpo', () => {
     // Sin giros, lo que hay del hombro a la muñeca es la suma de los dos tramos.
     const [x, y] = [0, 1].map((eje) =>
-      ['hueso_antebrazo_izq', 'hueso_mano_izq'].reduce((suma, h) => suma + nodo(h)!.translation![eje], 0),
+      ['hueso_antebrazo_izq', 'hueso_mano_izq'].reduce(
+        (suma, h) => suma + nodo(h)!.translation![eje],
+        0,
+      ),
     );
     const grados = (Math.atan2(x, -y) * 180) / Math.PI;
     expect(grados).toBeGreaterThan(5);

@@ -5,14 +5,16 @@ import numpy as np
 
 
 def material(
-    nombre, textura=None, color=None, relieve=None, mate=None,
+    nombre, textura=None, color=None, relieve=None, mate=None, mapa=None,
     rugosidad=0.6, brillo=0.5, alfa=None, doble=False, barniz=None,
 ):
     """Con textura y color a la vez, el color multiplica a la textura.
 
     `alfa` dice qué se hace con la opacidad de la textura: "recorte" o "mezcla". `barniz` es el peso
-    y la rugosidad de una capa brillante por encima, a la que no afecta el relieve. `mate` es una
-    imagen cuya opacidad dice dónde hay brillo.
+    (un número, o una imagen que lo lleva en el rojo) y la rugosidad de una capa brillante por encima, a la que no
+    afecta el relieve. `mate` es una
+    imagen cuya opacidad dice dónde hay brillo, y `mapa`, una con la luz del ambiente en el rojo (`poner_la_luz`) y la
+    rugosidad en el verde.
     """
     m = bpy.data.materials.new(nombre)
     m.use_nodes = True
@@ -22,7 +24,11 @@ def material(
     bsdf.inputs["Roughness"].default_value = rugosidad
     bsdf.inputs["Specular IOR Level"].default_value = brillo
     if barniz:
-        bsdf.inputs["Coat Weight"].default_value, bsdf.inputs["Coat Roughness"].default_value = barniz
+        peso, bsdf.inputs["Coat Roughness"].default_value = barniz
+        if isinstance(peso, float):
+            bsdf.inputs["Coat Weight"].default_value = peso
+        else:
+            enlaces.new(_canal(nodos, enlaces, peso, "Red"), bsdf.inputs["Coat Weight"])
     if color is not None:
         bsdf.inputs["Base Color"].default_value = (*color, 1)
         m.diffuse_color = (*color, 1)
@@ -35,6 +41,8 @@ def material(
         por.inputs[1].default_value = brillo
         enlaces.new(imagen.outputs["Alpha"], por.inputs[0])
         enlaces.new(por.outputs[0], bsdf.inputs["Specular IOR Level"])
+    if mapa:
+        enlaces.new(_canal(nodos, enlaces, mapa, "Green"), bsdf.inputs["Roughness"])
     if relieve:
         imagen = nodos.new("ShaderNodeTexImage")
         imagen.image = bpy.data.images.load(str(relieve))
@@ -66,6 +74,15 @@ def material(
             enlaces.new(imagen.outputs["Alpha"], umbral.inputs[0])
             enlaces.new(umbral.outputs[0], bsdf.inputs["Alpha"])
     return m
+
+
+def _canal(nodos, enlaces, ruta, cual):
+    """Un canal de una imagen que no es un color."""
+    imagen, canales = nodos.new("ShaderNodeTexImage"), nodos.new("ShaderNodeSeparateColor")
+    imagen.image = bpy.data.images.load(str(ruta))
+    imagen.image.colorspace_settings.name = "Non-Color"
+    enlaces.new(imagen.outputs["Color"], canales.inputs["Color"])
+    return canales.outputs[cual]
 
 
 def pieza(mat, v, cuadros, n, uv=None):

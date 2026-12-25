@@ -26,7 +26,7 @@ def _sin_exif(ruta):
     ruta.write_bytes(limpio)
 
 
-def guardar(color, ruta, alfa=None):
+def guardar(color, ruta, alfa=None, calidad=90):
     """Escribe un archivo nuevo desde los píxeles: nunca arrastra los metadatos de la foto."""
     alto, ancho = color.shape[:2]
     imagen = bpy.data.images.new(ruta.stem, ancho, alto, alpha=alfa is not None)
@@ -39,7 +39,7 @@ def guardar(color, ruta, alfa=None):
     imagen.pixels.foreach_set(datos.ravel())
     imagen.filepath_raw = str(ruta)
     imagen.file_format = "JPEG" if ruta.suffix == ".jpg" else "PNG"
-    imagen.save(quality=90)
+    imagen.save(quality=calidad)
     bpy.data.images.remove(imagen)
     if ruta.suffix == ".png":
         _sin_exif(ruta)

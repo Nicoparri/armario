@@ -56,14 +56,14 @@ class Glb:
         if valores.dtype != np.float32 or valores.shape[1] < 16:
             self.json["bufferViews"][vista].update(byteStride=valores.shape[1] * valores.itemsize, target=34962)
 
-    def compactar(self):
+    def compactar(self, atributos=("NORMAL", "TEXCOORD_0")):
         """Guarda las normales en 8 bits y el lugar en la textura en 16: se ve igual y cada vértice ocupa un tercio menos.
 
-        Las posiciones siguen en metros, como pide el contrato.
+        Donde la textura se repite, su lugar pasa de uno: ahí solo se pueden compactar las normales. Las posiciones siguen en metros, como pide el contrato.
         """
         primitivas = [p["attributes"] for malla in self.json["meshes"] for p in malla["primitives"]]
         for atributo, tipo, tope in (("NORMAL", np.int8, 127), ("TEXCOORD_0", np.uint16, 65535)):
-            for i in {a[atributo] for a in primitivas if atributo in a}:
+            for i in {a[atributo] for a in primitivas if atributo in a and atributo in atributos}:
                 valores, menor = self.leer(i), -1 if tope == 127 else 0
                 if valores.min() < menor - 1e-3 or valores.max() > 1 + 1e-3:
                     raise SystemExit(f"{atributo} se sale de lo que admite el formato compacto")

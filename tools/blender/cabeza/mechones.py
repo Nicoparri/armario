@@ -102,7 +102,7 @@ def _hebras(azar, tipo, w, t):
         tono, hondo, calor = azar.lognormal(0, 0.20), azar.random(), azar.normal()
         fase, vueltas, onda = azar.uniform(0, 6.3), azar.uniform(0.7, 1.7), azar.uniform(0.015, 0.05)
         for _ in range(por_haz):
-            nace, fin = azar.uniform(0, 0.05), acaba * azar.uniform(0.78, 1.0)
+            nace, fin = azar.uniform(0, 0.08), acaba * azar.uniform(0.78, 1.0)
             aparte = azar.normal(0, 0.055 if por_haz > 1 else 0) * (1 - 0.7 * escalon(t, 0.3, 1.0))
             x = sale + (llega - sale) * escalon(t, 0.1, 1.05) * 0.8 + aparte
             x = x + onda * np.sin(fase + 6.283 * vueltas * t) * t
@@ -183,6 +183,15 @@ def ondular(puntos, fuera, m, tramos):
     return base + W * lado[..., None] + U * alto[..., None]
 
 
+def afinar(eje):
+    """Un punto más en medio de cada tramo, sobre la curva suave que pasa por los que hay."""
+    antes = np.concatenate([2 * eje[:, :1] - eje[:, 1:2], eje, 2 * eje[:, -1:] - eje[:, -2:-1]], 1)
+    medio = (9 * (antes[:, 1:-2] + antes[:, 2:-1]) - antes[:, :-3] - antes[:, 3:]) / 16
+    sale = np.empty((len(eje), 2 * eje.shape[1] - 1, 3))
+    sale[:, ::2], sale[:, 1::2] = eje, medio
+    return sale
+
+
 def _marco(eje, normal):
     """Direcciones de cada mechón: hacia dónde sigue y cuál es su cara de fuera, sin giros bruscos."""
     T = unitario(np.gradient(eje, axis=1))
@@ -201,7 +210,7 @@ def tiras(eje, normal, radio, angulos, ancho, columnas, azar):
     W, s = np.cross(T, U), np.linspace(0, 1, K)
     cual = np.repeat(np.arange(M), len(angulos))
     giro = np.tile(angulos, M)[:, None] + azar.normal(0, 0.2, (len(cual), 1)) + azar.normal(0, 0.4, (len(cual), 1)) * s
-    grueso = radio[cual, None] * tramo(s, [0.80, 1.0, 0.85, 0.35])
+    grueso = radio[cual, None] * tramo(s, [0.50, 1.0, 0.80, 0.22])
     rad = U[cual] * np.cos(giro)[..., None] + W[cual] * np.sin(giro)[..., None]
     lado = W[cual] * np.cos(giro)[..., None] - U[cual] * np.sin(giro)[..., None]
     # Hacia la punta, cada tira se va un poco por su lado.
@@ -213,12 +222,14 @@ def tiras(eje, normal, radio, angulos, ancho, columnas, azar):
     }
 
 
-def _pasos_justos(bordes, tolerancia):
-    """Reparte cada tira en los menos cuadros posibles sin apartarse más de `tolerancia` de su forma.
+def _pasos_justos(bordes, tolerancia, giro):
+    """Reparte cada tira en los menos cuadros posibles, sin apartarse más de `tolerancia` de su forma ni doblar en uno
+    más de `giro` grados.
 
     `bordes` son los dos vértices de cada paso. Devuelve, por cuadro, su tira y los pasos entre los que va.
     """
     M, K = bordes.shape[:2]
+    rumbo = unitario(np.gradient(bordes.mean(2), axis=1))
     coste, desde = np.full((M, K), np.inf), np.zeros((M, K), int)
     coste[:, 0] = 0
     for j in range(1, K):
@@ -229,7 +240,8 @@ def _pasos_justos(bordes, tolerancia):
             # A lo largo del pelo casi no se nota.
             d = d - 0.6 * punto(d, unitario(va)) * unitario(va)
             lejos = np.linalg.norm(d, axis=-1).max((1, 2), initial=0) / tolerancia
-            c = coste[:, i] + np.where(lejos <= 1, 1 + 0.01 * lejos, np.inf)
+            sigue = (rumbo[:, i] * rumbo[:, j]).sum(-1) > np.cos(np.radians(giro))
+            c = coste[:, i] + np.where((lejos <= 1) & sigue | (j == i + 1), 1 + 0.01 * lejos, np.inf)
             mejor = c < coste[:, j]
             coste[mejor, j], desde[mejor, j] = c[mejor], i
     salen, m, j = [], np.arange(M), np.full(M, K - 1)
@@ -241,8 +253,11 @@ def _pasos_justos(bordes, tolerancia):
     return salen[np.lexsort((salen[:, 1], salen[:, 0]))].T
 
 
-def malla_de_tiras(t, azar, tolerancia):
-    """Dos vértices por cada paso de una tira: posición, normal, dirección del ancho, sitio en el atlas y área."""
+def malla_de_tiras(t, azar, tolerancia, giro):
+    """Dos vértices por cada paso de una tira: posición, normal, dirección del ancho, sitio en el atlas y área.
+
+    `tolerancia` y `giro` van por tira: son los de `_pasos_justos`.
+    """
     M, K = t["centro"].shape[:2]
     borde = t["lado"] * t["medio"][..., None]
     # La normal gira de un borde al otro, como si el mechón fuera redondo.
@@ -252,7 +267,7 @@ def malla_de_tiras(t, azar, tolerancia):
     fila = 1 - (4 + (LARGO - 8) * np.linspace(0, 1, K)) / ALTO
     largo = np.linalg.norm(np.diff(t["centro"], axis=1, prepend=t["centro"][:, :1]), axis=2)
     bordes = np.stack([t["centro"] - borde, t["centro"] + borde], 2)
-    tira, desde, hasta = _pasos_justos(bordes, tolerancia)
+    tira, desde, hasta = _pasos_justos(bordes, tolerancia, giro)
     a, b = (2 * (K * tira + paso) for paso in (desde, hasta))
     return {
         "v": bordes.reshape(-1, 3),

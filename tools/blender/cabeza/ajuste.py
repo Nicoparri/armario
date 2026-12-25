@@ -6,7 +6,7 @@ import bpy
 import numpy as np
 from cuerpo import activar_mpfb, unidad
 
-from .geometria import ESPEJO, Camara, arbol_de, escalon, vector_de_giro
+from .geometria import Camara, escalon, vector_de_giro
 
 FOTOS = {"frente": 0, "tres_cuartos": 32, "perfil": 88}  # giro aproximado de cada una, en grados
 CONTORNOS = [
@@ -346,28 +346,6 @@ class Ajuste:
             np.add.at(suma, b, d[a])
             d = np.where(mueve, (d + suma / np.maximum(vecinos, 1)) / 2, d)
         return self.partida + d
-
-    def armonizar(self, v, parecido):
-        """Cara simétrica y a medio camino entre la de las fotos y la ideal de partida.
-
-        Los ojos, que son lo que más identifica, se quedan como en las fotos.
-        """
-        arbol = arbol_de(self.cuerpo.base)
-        pareja = np.array([arbol.find(p)[1] for p in self.cuerpo.base * ESPEJO])
-        cambio = v - self.partida
-        cambio = (cambio + cambio[pareja] * ESPEJO) / 2
-        ojos = [self.partida[self.puntos[f"parpado_sup_{lado}"]] for lado in ("izq", "der")]
-        lejos = np.min([np.linalg.norm(self.partida - ojo, axis=1) for ojo in ojos], axis=0)
-        parecido = 1 - (1 - parecido) * escalon(lejos, 0.018, 0.045)
-        return self.partida + parecido[:, None] * cambio
-
-    def retocar(self, v, retoques):
-        """Aplica controles faciales con el valor indicado, iguales en los dos lados."""
-        v, nombres = v.copy(), [n for n, _, _ in self.controles]
-        for nombre, valor in retoques.items():
-            hacia = self.mas if valor > 0 else self.menos
-            v[self.activos] += valor * hacia[nombres.index(nombre)]
-        return v
 
     def errores(self, v):
         """Error medio de los puntos en cada foto, en píxeles."""

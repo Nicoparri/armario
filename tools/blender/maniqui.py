@@ -26,6 +26,7 @@ from cabeza.escena import material, objeto, pieza, tapon  # noqa: E402
 from cabeza.geometria import arbol_de, escalon, normales, triangular  # noqa: E402
 from cabeza.imagen import guardar, leer  # noqa: E402
 from cabeza.malla import malla_de_la_cabeza  # noqa: E402
+from cabeza.remallar import en_orden  # noqa: E402
 from cuerpo import HUESOS_BRAZO, Cuerpo, activar_mpfb, ajustar, unidad  # noqa: E402
 from glb import Glb  # noqa: E402
 from recursos import recurso  # noqa: E402
@@ -38,6 +39,7 @@ TOLERANCIA_CM = 1.5
 RELIEVE_PECHO = 0.35  # 0 deja los pectorales como están; 1 quita todo su relieve
 LADOS = (("l", "izq", 1), ("r", "der", -1))
 CUELLO = 0.05  # metros en los que el cuello deja de girar con la cabeza
+JUNTA = 0.0025, 0.0004  # metros que sube y baja la tira que tapa la junta de los dos, y los que va por dentro
 
 # Cuerpo de proporciones ideales, y cuánto se acerca el maniquí a mis medidas: con 1 las cumple
 # todas y con 0 solo la estatura, que siempre es la mía.
@@ -275,6 +277,43 @@ def construir(cuerpo, v, cortes, semillas, ropa, capas=None):
     return piezas
 
 
+def borde_del_cuello(piezas):
+    """Los vértices en los que el maniquí acaba su cabeza, en orden."""
+    cuadros = piezas.cuadros[piezas.zona == "cabeza"]
+    lados = np.concatenate([cuadros[:, [i, (i + 1) % 4]] for i in range(4)])
+    lados = lados[lados[:, 0] != lados[:, 1]]
+    _, cual, veces = np.unique(np.sort(lados, 1), axis=0, return_inverse=True, return_counts=True)
+    return en_orden(lados[veces[cual.ravel()] == 1])
+
+
+def tapar_la_junta(piezas, corte):
+    """Pone en el cuello una tira por dentro de su junta con la cabeza.
+
+    La cabeza va rígida y el cuello se dobla: al redondear cada uno por su lado quedan rendijas de menos de un píxel,
+    por las que se vería el fondo.
+    """
+    anillo, eje = borde_del_cuello(piezas), unidad(corte[1])
+    p, n, capas = piezas.v[anillo], piezas.n[anillo], piezas.capas[anillo]
+    sube = eje - (n @ eje)[:, None] * n
+    sube *= JUNTA[0] / np.linalg.norm(sube, axis=1, keepdims=True)
+    # Cada tramo lleva el trozo de textura del cuadro del cuello que lo toca, que lo recorre al revés.
+    suyos, en_la_textura = piezas.zona == "cuello", {}
+    for cuadro, uv in zip(piezas.cuadros[suyos].tolist(), piezas.uv[suyos]):
+        for i in range(4):
+            en_la_textura[cuadro[i], cuadro[i - 3]] = uv[i], uv[i - 3]
+    siguiente = np.roll(anillo, -1)
+    fin, principio = np.moveaxis(np.array([en_la_textura[par] for par in zip(siguiente.tolist(), anillo.tolist())]), 1, 0)
+    este = np.arange(len(anillo)) + len(piezas.v)
+    otro = np.roll(este, -1)
+    return Piezas(
+        np.r_[piezas.v, p + sube - JUNTA[1] * n, p - sube - JUNTA[1] * n], np.r_[piezas.n, n, n],
+        np.r_[piezas.cuadros, np.c_[este, este + len(anillo), otro + len(anillo), otro]],
+        np.r_[piezas.uv, np.stack([principio, principio, fin, fin], 1)],
+        np.r_[piezas.zona, np.full(len(anillo), "cuello")], np.r_[piezas.material, np.full(len(anillo), PIEL)],
+        np.r_[piezas.capas, capas, capas],
+    )
+
+
 def vestir(piezas, tela, suyos, mat):
     """Trozo de ropa interior de una zona, con su grosor y su canto."""
     v, cuadros = piezas.v, piezas.cuadros
@@ -365,6 +404,7 @@ def poner_esqueleto(ruta, cuerpo, v, piezas, corte):
         archivo, esqueleto.articulaciones(cuerpo, v),
         lambda _, puntos: pesos[[arbol.find(p)[1] for p in puntos]], rigidos=("cabeza", *ojos.NODOS),
     )
+    piel.reflejo(archivo.json)
     archivo.compactar()
     archivo.guardar(ruta)
 
@@ -375,13 +415,11 @@ def ancla(nombre, matriz):
     bpy.context.scene.collection.objects.link(objeto_vacio)
 
 
-def anclas_de_la_cabeza(cuerpo, v):
-    """Posición de las anclas de la gorra y de las gafas."""
-    ceja = cuerpo.alturas(v)["cejas"]
-    _, frente = cuerpo.corte(v, np.array([0, 0, ceja + 0.01]), (0, 0, 1), cuerpo.aristas_tronco)
-    ojos = (cuerpo.articulacion(v, "l-eye") + cuerpo.articulacion(v, "r-eye")) / 2
-    _, medio = cuerpo.corte(v, np.zeros(3), (1, 0, 0), cuerpo.aristas_tronco)
-    puente = medio[np.abs(medio[:, 2] - ojos[2] - 0.006) < 0.006]
+def anclas_de_la_cabeza(v, aristas, ojos):
+    """Posición de las anclas de la gorra y de las gafas, según la altura de los `ojos`."""
+    _, frente = Cuerpo.corte(v, np.array([0, 0, ojos + 0.045]), (0, 0, 1), aristas)
+    _, medio = Cuerpo.corte(v, np.zeros(3), (1, 0, 0), aristas)
+    puente = medio[np.abs(medio[:, 2] - ojos - 0.006) < 0.006]
     return {
         "anchor_gorra": (frente.min(0) + frente.max(0)) / 2,
         "anchor_gafas": puente[puente[:, 1].argmin()] * [0, 1, 1],
@@ -389,7 +427,7 @@ def anclas_de_la_cabeza(cuerpo, v):
 
 
 def poner_anclas(cuerpo, v):
-    for nombre, posicion in anclas_de_la_cabeza(cuerpo, v).items():
+    for nombre, posicion in anclas_de_la_cabeza(v, cuerpo.aristas_tronco, cuerpo.articulacion(v, "l-eye")[2]).items():
         ancla(nombre, Matrix.Translation(posicion))
 
     # En el GLB: +Y hacia el codo y +Z hacia el dorso de la mano, donde va la esfera del reloj.
@@ -405,6 +443,7 @@ def poner_anclas(cuerpo, v):
 
 
 def main():
+    REVISION.mkdir(parents=True, exist_ok=True)
     medidas = json.loads((RAIZ / "privado/medidas.json").read_text(encoding="utf-8"))
     pedidas = {nombre: cm / 100 for nombre, cm in medidas.items()}
     activar_mpfb()
@@ -426,6 +465,7 @@ def main():
         GOMA: material("ropa_interior_goma", color=(0.10, 0.105, 0.115), rugosidad=0.75, brillo=0.3),
     }
     cara, parpadeo, sueltas = rasgos(cuerpo, v, malla_de_la_cabeza(piezas), TEXTURAS)
+    piezas = tapar_la_junta(piezas, cortes["cabeza"])
     for zona in semillas:
         suyos = piezas.zona == zona
         if zona == "cabeza":
