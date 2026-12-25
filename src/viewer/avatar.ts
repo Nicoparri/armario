@@ -3,7 +3,8 @@ import type { Object3D } from 'three';
 import type { Hueco } from '@/catalog/tipos';
 import { articulosDe, capaDe, huecoDe, nodosOcultos, type Puesto } from '@/catalog/vestir';
 import { rutaPublica } from '@/utils/ruta-publica';
-import { cargarModelo } from './modelos';
+import { matizar } from './matices';
+import { cargarModelo, materialesDe } from './modelos';
 
 export const MANIQUI = rutaPublica('models/maniqui.glb');
 
@@ -74,6 +75,8 @@ export async function cargarAvatar(avatar: Avatar) {
     avatar.cabeza ? intentar(avatar.cabeza) : null,
     Promise.all(avatar.piezas.map(({ modelo }) => intentar(modelo))),
   ]);
+  // A la ropa no: unas zapatillas también pueden tener un material que se llame «piel».
+  for (const modelo of [maniqui, cabeza]) if (modelo) materialesDe(modelo).forEach(matizar);
   const piezas = avatar.piezas.flatMap((pieza, i) => {
     const escena = escenas[i];
     return escena ? [{ ...pieza, escena }] : [];

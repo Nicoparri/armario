@@ -13,7 +13,7 @@ import { firmaDe, guardarPortada, porFotografiar, usePortadas, type Condiciones 
 import { useVestidor } from './vestidor';
 
 /** Hay que subirlo cuando cambian la luz, la pose o los modelos: las portadas se repiten. */
-const VISOR = '1.1.0';
+const VISOR = '1.2.0';
 
 /** El doble de lo que ocupan en la pantalla del móvil, para que se vean nítidas. */
 const MEDIDA = { ancho: 540, alto: 720 };
