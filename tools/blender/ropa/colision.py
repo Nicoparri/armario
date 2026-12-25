@@ -61,6 +61,50 @@ def tapar(v, t):
     return np.concatenate(v), np.r_[t, np.array(tapas).reshape(-1, 3)]
 
 
+def horma_de(calzados, paso=0.004, rumbos=64):
+    """Un bulto liso por pie en el que caben todos los modelos de calzado: sobre él caen los bajos de un pantalón."""
+    angulo = np.linspace(0, 2 * np.pi, rumbos, endpoint=False)
+    hacia = np.stack([np.cos(angulo), np.sin(angulo)], 1)
+    vertices, triangulos, cuantos = [], [], 0
+    for lado in (-1, 1):
+        cotas = np.arange(0.002, max(c.v[:, 2].max() for c in calzados), paso)
+        eje, radio = None, np.zeros((len(cotas), rumbos))
+        for calzado in calzados:
+            suyo = (calzado.v[calzado.t][:, :, 0] * lado > 0).all(1)
+            a = calzado.v[calzado.t[suyo]]
+            if eje is None:
+                arriba = a.reshape(-1, 3)
+                arriba = arriba[arriba[:, 2] > arriba[:, 2].max() - 0.01]
+                eje = (arriba[:, :2].max(0) + arriba[:, :2].min(0)) / 2
+            b = np.roll(a, -1, 1)
+            for i, z in enumerate(cotas):
+                corta = (a[..., 2] - z) * (b[..., 2] - z) < 0
+                if not corta.any():
+                    continue
+                p, q = a[corta], b[corta]
+                corte = (p + (q - p) * ((z - p[:, 2]) / (q[:, 2] - p[:, 2]))[:, None])[:, :2] - eje
+                # Contorno convexo: en cada rumbo, hasta donde deja la recta de apoyo más cercana.
+                apoyo = (corte @ hacia.T).max(0)
+                coseno = hacia @ hacia.T
+                with np.errstate(divide="ignore"):
+                    hasta = np.where(coseno > 0.05, apoyo / np.maximum(coseno, 0.05), np.inf).min(1)
+                radio[i] = np.maximum(radio[i], hasta)
+        capas = [np.c_[eje + hacia * r[:, None], np.full(rumbos, z)] for r, z in zip(radio, cotas) if r.min() > 0]
+        v = np.concatenate([*capas, [[*eje, capas[0][0, 2]], [*eje, capas[-1][0, 2] + paso / 2]]])
+        i, j = np.meshgrid(np.arange(len(capas) - 1), np.arange(rumbos), indexing="ij")
+        a, b = (i * rumbos + j).ravel(), (i * rumbos + (j + 1) % rumbos).ravel()
+        vuelta, ultima = np.arange(rumbos), (len(capas) - 1) * rumbos
+        otra = (vuelta + 1) % rumbos
+        t = np.concatenate([
+            np.stack([a, b, b + rumbos], 1), np.stack([a, b + rumbos, a + rumbos], 1),
+            np.stack([otra, vuelta, np.full(rumbos, len(v) - 2)], 1),
+            np.stack([ultima + vuelta, ultima + otra, np.full(rumbos, len(v) - 1)], 1),
+        ])
+        vertices.append(v), triangulos.append(t + cuantos)
+        cuantos += len(v)
+    return np.concatenate(vertices), np.concatenate(triangulos)
+
+
 class Campo:
     def __init__(self, v, t, paso=0.005):
         self.paso = paso

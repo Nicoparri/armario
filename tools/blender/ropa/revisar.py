@@ -6,6 +6,7 @@ import bpy
 import numpy as np
 import revision
 from cabeza.imagen import guardar, leer
+from cabeza.ojos import NODOS
 from mathutils import Matrix
 
 from .colision import importar, malla_de
@@ -62,10 +63,11 @@ def _cerca(vistas):
     return [((x, 0, z), *resto) for x, z, *resto in vistas]
 
 
-def revisar(carpeta, prenda, modulo, marcas, fotos, maniqui, modelos, ocultas, cabeza):
+def revisar(carpeta, prenda, modulo, marcas, fotos, maniqui, modelos, ocultas, cabeza, calzado=()):
     """`modelos` es la ruta de la prenda y las de las que lleva debajo. `ocultas`, las zonas de cada una.
 
-    `cabeza` es la importada: si existe y la prenda lo pide en su encuadre, también se prueba con ella.
+    `cabeza` es la importada: si existe y la prenda lo pide en su encuadre, también se prueba con ella. Con cada
+    modelo de `calzado` se retratan los bajos.
     """
     carpeta.mkdir(parents=True, exist_ok=True)
     encuadre = modulo.ENCUADRE
@@ -77,8 +79,11 @@ def revisar(carpeta, prenda, modulo, marcas, fotos, maniqui, modelos, ocultas, c
         _junto_a_la_foto(carpeta / f"{prenda}-foto-{lado}.png", modulo, marcas[lado], fotos, detras)
     todas = {zona for zonas in ocultas for zona in zonas}
     if "cabeza" in encuadre and cabeza.exists():
-        _escena([*modelos, cabeza], todas | {"cabeza"}, maniqui)
+        _escena([*modelos, cabeza], todas | {"cabeza", *NODOS}, maniqui)
         _serie(carpeta / f"{prenda}-mi-cabeza.png", _cerca(encuadre["cabeza"]))
+    for zapato in calzado:
+        _escena([modelos[0], zapato], (*ocultas[0], "pie_izq", "pie_der"), maniqui)
+        _serie(carpeta / f"{prenda}-con-{zapato.stem}.png", [((0, 0, 0.16), 0.42, g) for g in (0, 40, 90, 180)])
     if modelos[1:]:
         _escena(modelos, todas, maniqui)
         _serie(carpeta / f"{prenda}-conjunto.png", [((0, 0, 0.86), 1.85, g) for g in GRADOS])

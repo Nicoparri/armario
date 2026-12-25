@@ -10,7 +10,6 @@ import numpy as np
 from cabeza.geometria import dibujar, escalon, triangular
 from cabeza.imagen import a_lineal, con_margen, desenfocar, muestrear
 
-from .camaras import VISTAS
 from .horma import cerrar, normales_de, rejilla
 
 LADO = 2048
@@ -42,7 +41,7 @@ HILO = np.array([0.80, 0.79, 0.74])
 # --- Reparto en la textura ---
 
 
-def desplegar(corte):
+def desplegar(corte, escala=ESCALA):
     """Píxel de cada punto del corte, abierto por la columna del talón."""
     p = cerrar(corte)
     filas, columnas = p.shape[:2]
@@ -74,7 +73,27 @@ def desplegar(corte):
     plano = np.stack([-plano @ eje, plano @ [-eje[1], eje[0]]], -1)
     media = plano[filas // 2, :, 1]
     plano[..., 1] *= np.sign(media[columnas // 4] - media[-columnas // 4])
-    return (plano - plano.min((0, 1))) * ESCALA + MARGEN
+    return (plano - plano.min((0, 1))) * escala + MARGEN
+
+
+def juntar_brazos(uv, giro):
+    """Dobla hacia dentro los dos brazos de la U, que en una zapatilla ancha se abren demasiado para la textura.
+
+    Cada travesaño gira más cuanto más atrás está, hasta `giro` grados: la piel se estira o se encoge
+    por los bordes un poco, y como todo se dibuja a través del patrón, no se nota.
+    """
+    centro, mitad = uv[len(uv) // 2], uv.shape[1] // 2
+    s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(centro, axis=0), axis=1))]
+    lejos = np.abs(s - s[mitad]) / np.abs(s - s[mitad]).max()
+    a = np.radians(giro) * escalon(lejos, 0.12, 0.90) * np.where(np.arange(len(s)) < mitad, -1, 1)
+
+    def girar(v, a):
+        return np.stack([v[..., 0] * np.cos(a) - v[..., 1] * np.sin(a), v[..., 0] * np.sin(a) + v[..., 1] * np.cos(a)], -1)
+
+    pasos = girar(np.diff(centro, axis=0), (a[1:] + a[:-1]) / 2)
+    nuevo = np.r_[np.zeros((1, 2)), np.cumsum(pasos, 0)]
+    uv = girar(uv - centro, a) + nuevo
+    return uv - uv.min((0, 1)) + MARGEN
 
 
 def tiras(media):
@@ -148,7 +167,7 @@ def _mirar(vista, foto, lienzo, escena):
     return color, valor
 
 
-def _ampliar(a):
+def ampliar(a):
     """De un cuarto de tamaño a la textura entera."""
     n = len(a)
     donde = np.clip((np.arange(LADO) + 0.5) / 4 - 0.5, 0, n - 1.001)
@@ -168,7 +187,7 @@ def _sin_luz(color, vale, destino, limpio):
     for radio in (15, 6):
         arriba, abajo = desenfocar(visto / luz, radio), desenfocar(debido, radio)
         luz = luz * np.where(abajo > 1e-4, arriba / np.maximum(abajo, 1e-4), 1)
-    color = color / np.maximum(_ampliar(luz.astype(np.float32)), 1e-4)
+    color = color / np.maximum(ampliar(luz.astype(np.float32)), 1e-4)
     razon = color / destino
     gris = (razon @ np.array([0.25, 0.6, 0.15], np.float32))[..., None]
     # Dentro de cada panel se conserva el claroscuro y se apagan las manchas de color; junto a los
@@ -374,19 +393,29 @@ def relieve(alto, escala=None):
     return n / np.linalg.norm(n, axis=2, keepdims=True) / 2 + 0.5
 
 
-def sitio_en_el_patron(puntos, corte, uv):
-    """Píxel de la textura que cae en cada punto del corte."""
+def _denso(corte, uv, fino=6):
+    """El corte muestreado muy fino: cada fila lleva un punto y su píxel. Los dos vienen cerrados."""
     filas, columnas = uv.shape[:2]
-    fino = 6
     i, j = np.mgrid[: (filas - 1) * fino, : (columnas - 1) * fino] / fino
-    pares = np.concatenate([cerrar(corte), uv], -1)
+    pares = np.concatenate([corte, uv], -1)
     a, b = i.astype(int), j.astype(int)
     x, y = (i - a)[..., None], (j - b)[..., None]
     denso = (pares[a, b] * (1 - x) + pares[a + 1, b] * x) * (1 - y) + (
         pares[a, b + 1] * (1 - x) + pares[a + 1, b + 1] * x
     ) * y
-    denso = denso.reshape(-1, 5)
+    return denso.reshape(-1, 5)
+
+
+def sitio_en_el_patron(puntos, corte, uv):
+    """Píxel de la textura que cae en cada punto del corte, que viene cerrado."""
+    denso = _denso(corte, uv)
     return np.array([denso[np.linalg.norm(denso[:, :3] - p, axis=1).argmin(), 3:] for p in puntos])
+
+
+def sitio_en_el_corte(pixeles, corte, uv):
+    """Punto del corte, que viene cerrado, en el que cae cada píxel de la textura."""
+    denso = _denso(corte, uv)
+    return np.array([denso[np.linalg.norm(denso[:, 3:] - p, axis=1).argmin(), :3] for p in pixeles])
 
 
 def altura_de_la_puntera(borde, uv):
@@ -405,12 +434,12 @@ def altura_de_la_puntera(borde, uv):
     return alto
 
 
-def _ojales(color, alto, sitios):
+def agujerear(color, alto, sitios, escala=ESCALA, ancho=1):
     """Agujeros por los que entra el cordón."""
     for cx, cy in sitios:
         r = 30
         y, x = np.mgrid[int(cy) - r : int(cy) + r + 1, int(cx) - r : int(cx) + r + 1]
-        lejos = np.hypot(x - cx, y - cy) / ESCALA
+        lejos = np.hypot(x - cx, y - cy) / escala / ancho
         color[y, x] *= (0.12 + 0.88 * escalon(lejos, 1.7, 3.0))[..., None]
         alto[y, x] -= 0.9 * (1 - escalon(lejos, 1.8, 2.8))
 
@@ -425,7 +454,7 @@ def _fundir_vistas(marcas, vistas, fotos, lienzo, escena, etiqueta, destino, lar
     limpio = desenfocar(borde.astype(np.float32), 2) < 0.02
     suma, total = np.zeros((*forma, 3), np.float32), np.zeros(forma, np.float32)
     for nombre, vista in vistas.items():
-        color, valor = _mirar(vista, fotos[VISTAS[nombre][0]], lienzo, escena)
+        color, valor = _mirar(vista, fotos[nombre], lienzo, escena)
         for puntos in marcas["tapado"].get(nombre, []):
             valor[poligono(puntos, forma)] = 0
         for tira, puntos in marcas["tapado_abajo"].get(nombre, []):
@@ -455,12 +484,15 @@ def _dar_relieve(color, etiqueta, falta, costuras, ojales):
     gris = color.mean(2)
     fino = np.clip(desenfocar(gris, 1) / np.maximum(desenfocar(gris, 14), 1e-3) - 1, -0.7, 0.7)
     alto = alto + fino * grano
-    _ojales(color, alto, ojales)
+    agujerear(color, alto, ojales)
     return alto
 
 
 def pintar(marcas, vistas, fotos, corte, media, ojales=()):
-    """Color lineal y altura de la textura, y el píxel de cada punto del corte y de las dos tiras."""
+    """Color lineal y altura de la textura, y el píxel de cada punto del corte y de las dos tiras.
+
+    `fotos` lleva la de cada vista.
+    """
     c, m = cerrar(corte), cerrar(media)
     nc, nm = normales_de(c), -normales_de(m)
     mitad = m.shape[1] // 2

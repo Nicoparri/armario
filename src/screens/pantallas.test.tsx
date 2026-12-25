@@ -47,17 +47,17 @@ it('tocar una prenda la pone, y tocarla otra vez la quita', async () => {
 
   await pulsar('Camiseta de entrenamiento');
   expect(puesto('Camiseta de entrenamiento')).toBe(true);
-  await pulsar('Sudadera');
-  expect([puesto('Camiseta de entrenamiento'), puesto('Sudadera')]).toEqual([false, true]);
+  await pulsar('Sudadera Nike');
+  expect([puesto('Camiseta de entrenamiento'), puesto('Sudadera Nike')]).toEqual([false, true]);
   expect((await leerSesion())?.puesto).toEqual({ superior: 'sudadera-nike-just-do-it' });
 
-  await pulsar('Sudadera');
+  await pulsar('Sudadera Nike');
   expect(texto()).toContain('¿Qué te pones?');
 });
 
 it('guardar pide un nombre, y cambiar de ropa permite actualizar el outfit', async () => {
   cerrar = await pintar(<Vestidor />);
-  await pulsar('Zapatillas');
+  await pulsar('Zapatillas Adidas Lightstrike');
   await pulsar('Guardar');
   await pulsar('Guardar');
   expect(texto()).toContain('Escribe un nombre');
@@ -78,7 +78,7 @@ it('guardar pide un nombre, y cambiar de ropa permite actualizar el outfit', asy
 
 it('se guarda con sus etiquetas, separadas por comas, también la que queda a medio escribir', async () => {
   cerrar = await pintar(<Vestidor />);
-  await pulsar('Zapatillas');
+  await pulsar('Zapatillas Adidas Lightstrike');
   await pulsar('Guardar');
   await escribir('Con etiquetas');
   await escribir('Playa,', 'Etiquetas');
@@ -123,7 +123,7 @@ it('en una pantalla ancha siempre se puede volver a verlo entero, aunque ahí no
 
 it('al guardar, el foco está en el nombre, y después en el título', async () => {
   cerrar = await pintar(<Vestidor />);
-  await pulsar('Zapatillas');
+  await pulsar('Zapatillas Adidas Lightstrike');
   boton('Guardar').focus();
   await pulsar('Guardar');
   expect(enfocado()).toBe('INPUT');
@@ -137,7 +137,7 @@ it('al guardar, el foco está en el nombre, y después en el título', async () 
 it('tocar «Guardar» dos veces crea un solo outfit', async () => {
   const antes = (await leerOutfits()).length;
   cerrar = await pintar(<Vestidor />);
-  await pulsar('Zapatillas');
+  await pulsar('Zapatillas Adidas Lightstrike');
   await pulsar('Guardar');
   await escribir('Doble');
   await soloPulsar('Guardar');
@@ -147,7 +147,7 @@ it('tocar «Guardar» dos veces crea un solo outfit', async () => {
 
 it('si no se puede guardar, el diálogo sigue abierto con el motivo y el nombre', async () => {
   cerrar = await pintar(<Vestidor />);
-  await pulsar('Zapatillas');
+  await pulsar('Zapatillas Adidas Lightstrike');
   await pulsar('Guardar');
   await escribir('Sin sitio');
   jest.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
@@ -161,7 +161,7 @@ it('si no se puede guardar, el diálogo sigue abierto con el motivo y el nombre'
 
 it('un diálogo no se cierra con un doble toque al abrirlo ni al soltar fuera lo empezado dentro', async () => {
   cerrar = await pintar(<Vestidor />);
-  await pulsar('Zapatillas');
+  await pulsar('Zapatillas Adidas Lightstrike');
   await soloPulsar('Guardar');
   const tocar = (desde: Element, hasta: Element) =>
     act(async () => {
@@ -182,8 +182,8 @@ it('una prenda que tarda en descargarse lo indica hasta que llega', async () => 
   let llegar = () => {};
   mockCargar.mockReturnValueOnce(new Promise((seguir) => (llegar = seguir)));
   cerrar = await pintar(<Vestidor />);
-  const ocupada = () => boton('Sudadera').getAttribute('aria-busy');
-  await soloPulsar('Sudadera');
+  const ocupada = () => boton('Sudadera Nike').getAttribute('aria-busy');
+  await soloPulsar('Sudadera Nike');
   expect(ocupada()).toBe('false');
   await act(() => new Promise((seguir) => setTimeout(seguir, 320)));
   expect(ocupada()).toBe('true');
@@ -207,6 +207,6 @@ it('el armario filtra y ofrece quitar los filtros cuando no queda nada', async (
   expect(texto()).toContain('Nada encaja con esos filtros');
   boton('Quitar filtros').focus();
   await pulsar('Quitar filtros');
-  expect(boton('Sudadera')).toBeTruthy();
+  expect(boton('Sudadera Nike')).toBeTruthy();
   expect(enfocado()).toBe('H1');
 });

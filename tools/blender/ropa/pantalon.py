@@ -5,10 +5,12 @@ from cabeza.geometria import escalon
 
 from .chandal import GROSOR, LOSETA, agujerear, cordon, fruncir, just_do_it, lisa, materiales, rematar
 from .fotos import Calco, Foto, en_metros
-from .malla import acabar, nodo, sombra
-from .patron import Panel, coser, curva, espejo
+from .malla import acabar, sombra
+from .pantalones import ANCHO as MEDIO
+from .pantalones import Cintura, a_lo_ancho, coser_perneras, partir, repartir, vestir
+from .patron import curva
 from .tejido import CANALES
-from .tela import Tejido, Tela, aristas_de, colocar, pasar_a
+from .tela import Tejido, aristas_de
 from .textura import Atlas, Lienzo
 
 PASO = 0.0065  # lado de los triángulos de la prenda acabada: más finos que los de la simulación
@@ -27,7 +29,8 @@ ANCHO = {
                 (-0.5, 0.002), (-0.415, -0.015), (-0.3, -0.009), (-0.2, 0.0)],
     "entrepierna": [(-0.98, 0.0), (-0.9, -0.010), (-0.6, -0.010), (-0.42, 0.0)],
 }
-CINTURILLA = 0.044  # alto
+CINTURA = Cintura(0.044)
+CINTURILLA, arriba, bajo_la_cinturilla = CINTURA.alto, CINTURA.arriba, CINTURA.bajo
 RODILLA = -0.52  # altura en el patrón
 PUNO, BAJO = -0.988, -1.040  # alturas de la costura de los puños y de su borde en el patrón
 INCLINA, SUBE = 0.3, 0.006  # parte que conservan de su inclinación al caer y lo que suben para no tocar la lengüeta
@@ -39,11 +42,6 @@ ENCUADRE = {
         (0, 0.99, 0.34, 0), (0.12, 0.80, 0.26, 15), (0.05, 0.95, 0.34, 50), (0, 0.97, 0.36, 180), (0.1, 0.15, 0.3, 40)
     ],
 }
-
-
-def arriba(x, detras=False):
-    """Borde de la cinturilla en el plano: más bajo por delante que por detrás."""
-    return (0.0 if detras else -0.012) + (0.030 if detras else 0.042) * (np.abs(x) / 0.19) ** 2
 
 
 OJAL = np.array([0.0235, arriba(0.0235) - 0.030])  # agujeros por los que salen los cordones
@@ -83,54 +81,17 @@ def trazos(marcas):
     return lineas
 
 
-def partir(linea, y):
-    """Corta una línea que baja por una altura: lo de encima y lo de debajo, con el punto en las dos."""
-    i = int((linea[:, 1] < y).argmax())
-    a, b = linea[i - 1], linea[i]
-    corte = a + (b - a) * (y - a[1]) / (b[1] - a[1])
-    return np.r_[linea[:i], [corte]], np.r_[[corte], linea[i:]]
-
-
 def patron(lineas, paso):
     """Dos paneles con la misma silueta: por detrás la cinturilla sube algo más."""
     entrepierna = lineas["entrepierna"][::-1].copy()
     entrepierna[0, 0] = 0
     # Los lados se cortan en la costura del puño, para que haya vértices justo en ella.
     (costado, puno_fuera), (entrepierna, puno_dentro) = partir(lineas["costado"], PUNO), partir(entrepierna, PUNO)
-    x = np.linspace(0.19, 0, 12)
-    trozo = {k: curva(v, paso) for k, v in {
-        "cinturilla": [[0.19, arriba(0.19)], [0.192, arriba(0.19) - CINTURILLA], costado[1]],
+    cosido = coser_perneras({
+        "cinturilla": [[MEDIO, arriba(MEDIO)], [0.192, arriba(MEDIO) - CINTURILLA], costado[1]],
         "costado": costado[1:], "puno_fuera": puno_fuera, "puno": lineas["puno"],
-        "puno_dentro": puno_dentro, "entrepierna": entrepierna, "cintura": np.c_[x, arriba(x)],
-    }.items()}
-    trozo["cintura_detras"] = curva(np.c_[x, arriba(x, True)], tramos=len(trozo["cintura"]) - 1)
-
-    def pliegues(detras):
-        x = np.linspace(-0.2, 0.2, round(0.4 / paso) + 1)
-        puno = np.linspace(0.14, 0.33, round(0.19 / paso) + 1)
-        return [
-            np.c_[x, arriba(x, detras) - CINTURILLA],
-            np.c_[puno, np.full(len(puno), PUNO)], np.c_[-puno[::-1], np.full(len(puno), PUNO)],
-        ]
-
-    def contorno(cintura):
-        # Contrario al reloj desde el tiro: pernera izquierda y, de vuelta, la derecha.
-        medio = [
-            ("entrepierna_izq", trozo["entrepierna"]), ("puno_dentro_izq", trozo["puno_dentro"]),
-            *((f"{k}_izq", trozo[k][::-1]) for k in ("puno", "puno_fuera", "costado", "cinturilla")),
-            (cintura + "_izq", trozo[cintura]),
-        ]
-        return medio + [(k[:-4] + "_der", espejo(v)) for k, v in reversed(medio)]
-
-    paneles = {
-        "delante": Panel(contorno("cintura"), pliegues(False)),
-        "detras": Panel(contorno("cintura_detras"), pliegues(True), detras=True),
-    }
-    costuras = [
-        (("delante", f"{k}_{l}"), ("detras", f"{k}_{l}"))
-        for k in ("cinturilla", "costado", "puno_fuera", "puno_dentro", "entrepierna") for l in ("izq", "der")
-    ]
-    cosido = coser(paneles, costuras, paso)
+        "puno_dentro": puno_dentro, "entrepierna": entrepierna,
+    }, CINTURA, MEDIO, paso, [(PUNO, 0.14, 0.33)])
     cosido.reposo = cerrar(cosido.plano)
     # Solo en las perneras: un milímetro más o menos en la cadera cambia los pliegues de lo que va encima.
     alto, aristas = cosido.por_vertice()[0][:, 1], aristas_de(cosido.caras)[0]
@@ -138,11 +99,6 @@ def patron(lineas, paso):
     # La costura del puño no une dos paneles: va por dentro de cada uno.
     cosido.guias = (*lados, *aristas[(np.abs(alto - PUNO) < 1e-4)[aristas].all(1)])
     return cosido
-
-
-def bajo_la_cinturilla(panel, p):
-    """Distancia por debajo de la costura de la cinturilla; negativa dentro de ella."""
-    return np.where(panel == "detras", arriba(p[:, 0], True), arriba(p[:, 0])) - CINTURILLA - p[:, 1]
 
 
 def holgado(panel, p):
@@ -169,12 +125,6 @@ def escala(panel, p):
     ancho += 0.05 * np.exp(-np.maximum(tobillo, 0) / 0.05) * (tobillo > 0)
     rodilla, tiro = holgado(panel, p)
     return np.stack([ancho - 0.04 * (cintura <= 0) - 0.12 * (tobillo <= 0) + 0.10 * tiro, 1 + 0.10 * rodilla], 1)
-
-
-def a_lo_ancho(lineas):
-    """Función que da los bordes de dentro y de fuera de la pernera a cada altura del patrón."""
-    dentro, fuera = (lineas[k][np.argsort(lineas[k][:, 1])].T for k in ("entrepierna", "costado"))
-    return lambda y: (np.interp(y, *dentro[::-1]), np.interp(y, *fuera[::-1]))
 
 
 def nivelar(cosido, x, lineas):
@@ -222,19 +172,11 @@ def simular(lineas, probador, paso=0.009):
 
         return ligar
 
-    grueso = patron(lineas, 0.024)
-    lugar = cerrar(grueso.por_vertice()[0]) + [0, ENCUADRE["origen"]]
-    tela = Tela(grueso, colocar(grueso, lugar, probador.campo), TEJIDO, probador.campo, escala, rigidez)
-    ligar = ligar_de(grueso)
-    tela.simular(900, 0.001, freno=10, gravedad=0.2, hinchar=True, presion=5, ligar=ligar)
-    tela.simular(1500, 0.0015, freno=2, ligar=ligar)
-    pesos = probador.bajar_brazos(tela, pasos=20, freno=4, ligar=ligar)
-    fino = patron(lineas, paso)
-    tela = Tela(fino, pasar_a(fino, grueso, tela.x), TEJIDO, probador.campo, escala, rigidez)
-    ligar = ligar_de(fino)
-    tela.simular(300, 0.0004, freno=20, gravedad=0.5, ligar=ligar)
-    tela.simular(1600, 0.0006, freno=2, ligar=ligar).simular(400, 0.0006, freno=15, ligar=ligar)
-    return fino, nivelar(fino, tela.x, lineas), pasar_a(fino, grueso, pesos)
+    fino, x, pesos = vestir(
+        lambda paso: patron(lineas, paso), lambda cosido: cerrar(cosido.por_vertice()[0]) + [0, ENCUADRE["origen"]],
+        ligar_de, TEJIDO, probador, escala, rigidez, paso, ((1600, 2), (400, 15)),
+    )
+    return fino, nivelar(fino, x, lineas), pesos
 
 
 def solapa(lienzo, esquinas):
@@ -326,11 +268,4 @@ def montar(tejida, x, lineas, marcas, fotos, texturas):
 
     trozos = acabar(tejida, x, GROSOR, CINTURILLA + 0.012)  # las cintas son dobles: se ven por dentro
 
-    def zona(trozo):
-        centro = trozo.plano.mean(1)
-        return np.where(centro[:, 1] > -0.366, "cadera", np.where(centro[:, 0] > 0, "pernera_izq", "pernera_der"))
-
-    for nombre in ("cadera", "pernera_izq", "pernera_der"):
-        suyos = [t.solo(zona(t) == nombre) for t in trozos]
-        sueltas = cordones(tejidos, tejida, x, trozos[0].n) if nombre == "cadera" else ()
-        nodo(f"prenda_{nombre}", suyos, material_de, atlas, al_hilo(lineas), sueltas)
+    repartir(trozos, material_de, atlas, al_hilo(lineas), cordones(tejidos, tejida, x, trozos[0].n))

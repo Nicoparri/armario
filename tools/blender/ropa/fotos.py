@@ -4,19 +4,29 @@ import numpy as np
 from cabeza.imagen import muestrear
 
 
+# Lo que las marcas de una foto dicen de ella misma, y no de la prenda.
+DATOS = ("foto", "tamano", "gravedad", "tira", "simetria")
+
+
 class Foto:
     """Foto de una prenda extendida en horizontal.
 
     La inclinación de la cámara sale de la gravedad que el móvil anota en la foto, así que la
     perspectiva se corrige sin necesidad de una regla. Lo único que falta es la escala.
+    En las que llegaron sin ese dato, `gravedad` sale de la colcha: es la que deja iguales sus tiras.
+    Y como la colcha es siempre la misma, `tira` (el ancho de una, en alturas de la cámara) iguala la escala de todas.
     El plano de la prenda tiene el origen entre los dos puntos `simetria` más altos, la x hacia la
     izquierda de quien la lleva puesta y la y hacia arriba.
     """
 
-    FOCAL = 2795  # 24 mm equivalentes, en píxeles de la foto original
-    CENTRO = np.array([1134, 2016])
+    TAMANO = (2268, 4032)  # el de las fotos que no dicen otro en `tamano`
+    FOCAL = 2795 / 4032  # 24 mm equivalentes, en partes del lado largo de la foto
 
     def __init__(self, marcas, escala, detras=False):
+        tamano = marcas.get("tamano", self.TAMANO)
+        self.centro, self.focal = np.array(tamano) / 2, self.FOCAL * max(tamano)
+        # Metros de la cámara a la prenda; en las fotos con `tira`, `escala` es lo que mide una.
+        escala = escala / marcas.get("tira", 1)
         x, y, z = marcas["gravedad"]
         abajo = np.array([x, -y, -z])
         self.abajo = abajo / np.linalg.norm(abajo)
@@ -32,7 +42,7 @@ class Foto:
         self.origen = self.giro @ pares[0].mean(0)
 
     def a_plano(self, pixeles):
-        rayo = np.c_[(np.asarray(pixeles, float) - self.CENTRO) / self.FOCAL, np.ones(len(pixeles))]
+        rayo = np.c_[(np.asarray(pixeles, float) - self.centro) / self.focal, np.ones(len(pixeles))]
         punto = rayo / (rayo @ self.abajo)[:, None] * self.escala
         plano = np.c_[punto @ self.derecha * self.lado, -punto @ self.cerca]
         return plano @ self.giro.T - self.origen
@@ -44,7 +54,7 @@ class Foto:
             + plano[..., :1] * self.lado * self.derecha
             - plano[..., 1:] * self.cerca
         )
-        return punto[..., :2] / punto[..., 2:] * self.FOCAL + self.CENTRO
+        return punto[..., :2] / punto[..., 2:] * self.focal + self.centro
 
     @staticmethod
     def leer(imagen, pixel):
@@ -83,7 +93,7 @@ def en_metros(marcas, escala):
     for lado, final in (("delante", ""), ("detras", "_detras")):
         foto = Foto(marcas[lado], escala, lado == "detras")
         for nombre, puntos in marcas[lado].items():
-            if nombre not in ("foto", "gravedad", "simetria"):
+            if nombre not in DATOS:
                 lineas[nombre + final] = foto.a_plano(puntos)
                 lineas[nombre + final][:, 0] = np.abs(lineas[nombre + final][:, 0])
     return lineas

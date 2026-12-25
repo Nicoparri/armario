@@ -7,6 +7,7 @@ import numpy as np
 from cabeza.geometria import escalon
 from cabeza.imagen import a_lineal, desenfocar, muestrear
 
+from . import rotulos
 from .patron import HILO, MATERIALES
 
 LARGO_CORDON = 56.0  # milímetros de cordón en una repetición
@@ -35,19 +36,24 @@ def cordon(foto, eje, ancho):
     return trama.astype(np.float32), (gris * 0.35).astype(np.float32), largo / LARGO_CORDON
 
 
-def punto():
-    """Punto grueso del collar: filas de mallas al tresbolillo."""
-    lado, columnas, filas = 256, 4, 6
+def mallas(x, y):
+    """Punto grueso al tresbolillo, con una malla por unidad: el bulto de cada una y sus hebras."""
+    fila = np.floor(y)
+    a = (x + (fila % 2) * 0.5) % 1 * 2 - 1
+    b = y % 1 * 2 - 1
+    malla = (np.clip(1 - np.abs(a) ** 2.4, 0, 1) * np.clip(1 - np.abs(b * 0.96) ** 2.6, 0, 1)) ** 0.55
+    return malla, 0.5 + 0.5 * np.cos((a * 1.6 + b * 0.8) * np.pi * 2.5)
+
+
+def punto(color=MATERIALES["punto"][0], columnas=4, filas=6, hondo=0.30):
+    """Punto grueso del collar. `hondo` es lo claro que queda el fondo entre malla y malla."""
+    lado = 256
     azar = np.random.default_rng(5)
     y, x = (np.mgrid[:lado, :lado] + 0.5) / lado
-    fila = np.floor(y * filas)
-    a = (x * columnas + (fila % 2) * 0.5) % 1 * 2 - 1
-    b = y * filas % 1 * 2 - 1
-    malla = (np.clip(1 - np.abs(a) ** 2.4, 0, 1) * np.clip(1 - np.abs(b * 0.96) ** 2.6, 0, 1)) ** 0.55
-    hebra = 0.5 + 0.5 * np.cos((a * 1.6 + b * 0.8) * np.pi * 2.5)
+    malla, hebra = mallas(x * columnas, y * filas)
     ruido = np.tile(azar.normal(0, 1, (lado // 2, lado // 2)).repeat(2, 0).repeat(2, 1), 1)
-    base = a_lineal(np.array(MATERIALES["punto"][0]))
-    tono = 0.30 + 0.95 * malla * (0.82 + 0.18 * hebra) + 0.05 * ruido
+    base = a_lineal(np.array(color))
+    tono = hondo + (1.25 - hondo) * malla * (0.82 + 0.18 * hebra) + 0.05 * ruido
     return (base * np.clip(tono, 0.1, 2)[..., None]).astype(np.float32), (malla * 0.55 + hebra * malla * 0.05).astype(
         np.float32
     ), lado / LADO_PUNTO
@@ -86,3 +92,103 @@ def lengueta(ancho, alto):
     color *= 1 - 0.30 * surco[..., None]
     relieve = canal * 0.05 + 0.35 * es_ribete + 0.2 * puntada - 0.8 * surco
     return color.astype(np.float32), relieve.astype(np.float32), escala
+
+
+# --- Dibujados del todo por código: ninguno necesita fotos ---
+
+LADO_CORDON_PLANO, LADO_SARGA, LADO_PIEL, LADO_PISO = 14.0, 12.0, 60.0, 24.0  # milímetros de una repetición
+
+
+def _tono(color, tono):
+    return (a_lineal(np.array(color)) * np.clip(tono, 0.05, 2)[..., None]).astype(np.float32)
+
+
+def _sin_costura(lado, radio, semilla):
+    """Ruido suave que casa consigo mismo al repetirse."""
+    r = np.random.default_rng(semilla).normal(size=(lado, lado)).astype(np.float32)
+    k = 3 * radio + 2
+    r = desenfocar(np.pad(r, k, mode="wrap"), radio)[k:-k, k:-k]
+    return (r - r.mean()) / r.std()
+
+
+def cordon_plano(color):
+    """Cordón tubular aplastado: canalé fino a lo ancho, algo irregular. `y` da la vuelta al cordón."""
+    lado = 256
+    y, x = (np.mgrid[:lado, :lado] + 0.5) / lado
+    hilera = np.abs((y * 14) % 1 * 2 - 1)
+    onda = 0.5 + 0.5 * np.cos(2 * np.pi * (x * 15 + 0.16 * hilera + 0.10 * _sin_costura(lado, 7, 13)))
+    malla = onda**0.8 * (0.62 + 0.38 * (1 - hilera**3))
+    ruido = _sin_costura(lado, 1, 11)
+    # Las dos orillas quedan algo hundidas y más oscuras.
+    orilla = np.minimum(np.abs(y - 0.25), np.abs(y - 0.75))
+    borde = np.exp(-((orilla / 0.035) ** 2))
+    # Lo de abajo queda siempre en sombra: así se separa de lo que tiene debajo.
+    sombra = 1 - 0.55 * (1 - escalon(np.abs(y - 0.5), 0.10, 0.30))
+    tono = (0.62 + 0.52 * malla + 0.05 * ruido) * (1 - 0.34 * borde) * sombra
+    return _tono(color, tono), (0.30 * malla - 0.15 * borde).astype(np.float32), lado / LADO_CORDON_PLANO
+
+
+def trenza(color):
+    """Cordón ancho de algodón: espigas de hilo grueso que se abren desde el centro. `y` da la vuelta al cordón."""
+    lado = 256
+    y, x = (np.mgrid[:lado, :lado] + 0.5) / lado
+    cara = (y * 2) % 1  # de una orilla a la otra, por cada cara
+    tira = np.abs((cara * 6) % 1 * 2 - 1)
+    hacia = np.where(np.floor(cara * 6) % 2 == 0, 1, -1)
+    hebra = 0.5 + 0.5 * np.cos(2 * np.pi * (x * 11 + hacia * (cara * 6 % 1) * 0.6 + 0.05 * _sin_costura(lado, 5, 17)))
+    malla = hebra**0.7 * (1 - 0.55 * tira**4)
+    borde = np.exp(-((np.minimum(cara, 1 - cara) / 0.05) ** 2))
+    sombra = 1 - 0.40 * (1 - escalon(np.abs(y - 0.5), 0.10, 0.25))
+    tono = (0.80 + 0.26 * malla + 0.03 * _sin_costura(lado, 1, 18)) * (1 - 0.14 * borde) * sombra
+    return _tono(color, tono), (0.30 * malla - 0.10 * borde).astype(np.float32), lado / LADO_CORDON_PLANO
+
+
+def sarga(color):
+    """Forro de sarga fina, con la diagonal marcada."""
+    lado = 256
+    y, x = (np.mgrid[:lado, :lado] + 0.5) / lado
+    diagonal = 0.5 + 0.5 * np.cos(2 * np.pi * (x * 12 + y * 12))
+    hilo = 0.5 + 0.5 * np.cos(2 * np.pi * (y * 36 - x * 12))
+    trama = diagonal * (0.65 + 0.35 * hilo)
+    return _tono(color, 0.68 + 0.50 * trama + 0.05 * _sin_costura(lado, 1, 12)), (0.14 * trama).astype(np.float32), lado / LADO_SARGA
+
+
+def piel_lisa(color):
+    """Piel blanda de los forros: poro fino y arrugas de uso."""
+    lado = 384
+    poro, onda, donde = (_sin_costura(lado, r, 20 + r) for r in (1, 9, 30))
+    cresta = np.exp(-((onda / 0.13) ** 2)) * escalon(donde, 0.0, 1.2)
+    tono = 1 + 0.012 * poro + 0.022 * _sin_costura(lado, 26, 5) - 0.06 * cresta
+    return _tono(color, tono), (0.012 * poro - 0.10 * cresta).astype(np.float32), lado / LADO_PIEL
+
+
+def piso(color):
+    """Dibujo de la suela por abajo: espiga menuda."""
+    lado = 256
+    y, x = (np.mgrid[:lado, :lado] + 0.5) / lado
+    zig = np.abs((x * 4) % 1 * 2 - 1)
+    onda = np.abs((y * 8 + zig * 0.7) % 1 * 2 - 1)
+    taco = escalon(onda, 0.35, 0.6)
+    return _tono(color, 0.72 + 0.32 * taco), (0.7 * taco).astype(np.float32), lado / LADO_PISO
+
+
+# Lo que ocupa una repetición de la plantilla: un renglón con el nombre y el trébol, y otro corrido medio paso.
+RENGLON, ALTO_RENGLON = 84.0, 22.0
+
+
+def plantilla(fondo, tinta):
+    """Lona clara con «adidas» en hueco y tréboles, en renglones al tresbolillo."""
+    escala = 512 / RENGLON
+    alto, ancho = int(round(2 * ALTO_RENGLON * escala)), 512
+    y, x = (np.mgrid[:alto, :ancho] + 0.5) / escala
+    cubre = np.zeros(x.shape)
+    for fila in (0, 1):
+        for vuelta in (-1, 0, 1):
+            u, v = x - fila * RENGLON / 2 - vuelta * RENGLON, (fila + 1) * ALTO_RENGLON - 5.5 - y
+            letras = rotulos.adidas((u - 3) / 9.6, v / 9.6) * 9.6
+            hueco = 0.45 - np.abs(letras - 0.1)  # solo el contorno
+            hoja = rotulos.trebol((u - 62) / 13.0, (v + 1.2) / 13.0) * 13.0
+            cubre = np.maximum(cubre, np.clip(np.maximum(hueco, hoja) * escala + 0.5, 0, 1))
+    lona = 0.5 + 0.25 * (np.cos(2 * np.pi * x / 0.7) + np.cos(2 * np.pi * y / 0.7))
+    color = _tono(fondo, 0.90 + 0.14 * lona) * (1 - cubre[..., None]) + _tono(tinta, np.ones(x.shape)) * cubre[..., None]
+    return color.astype(np.float32), (0.06 * lona).astype(np.float32), escala

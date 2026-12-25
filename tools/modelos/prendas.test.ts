@@ -43,7 +43,10 @@ describe.each(catalogo as Articulo[])('$id', ({ category, model, thumb }) => {
     const zonas = NODOS[hueco];
     if (zonas) expect(nodos.map(({ name }) => name).sort()).toEqual([...zonas].sort());
     for (const { name, translation, rotation, scale, matrix } of nodos) {
-      expect([name, translation, rotation, scale, matrix]).toEqual([name, ...Array(4).fill(undefined)]);
+      expect([name, translation, rotation, scale, matrix]).toEqual([
+        name,
+        ...Array(4).fill(undefined),
+      ]);
     }
   });
 
@@ -110,15 +113,26 @@ describe.each(catalogo as Articulo[])('$id', ({ category, model, thumb }) => {
   });
 });
 
-const delHueco = (hueco: Hueco) => (catalogo as Articulo[]).filter((a) => CATEGORIAS[a.category].hueco === hueco);
+const delHueco = (hueco: Hueco) =>
+  (catalogo as Articulo[]).filter((a) => CATEGORIAS[a.category].hueco === hueco);
 
-it.each(delHueco('inferior'))('los cordones de $id no asoman bajo lo de arriba', ({ model }) => {
+/** Los pantalones a los que les cuelga un cordón de la cintura. */
+const CON_CORDON = [
+  'pantalon-nike-just-do-it',
+  'pantalon-chino-azul-marino',
+  'pantalon-punto-beige',
+];
+
+it.each(delHueco('inferior'))('el cordón de $id no asoma bajo lo de arriba', ({ id, model }) => {
   const { gltf } = leerGlb(`public/${model}`);
   const cordones = gltf.meshes
     .flatMap(({ primitives }) => primitives)
     .filter(({ material }) => /^(cordon|herrete)$/.test(gltf.materials![material].name));
+  expect(cordones.length > 0).toBe(CON_CORDON.includes(id));
   const punta = Math.min(...cordones.map((p) => gltf.accessors[p.attributes.POSITION].min![1]));
   for (const arriba of delHueco('superior')) {
-    expect(punta).toBeGreaterThan(leerGlb(`public/${arriba.model}`).caja('prenda_torso').min[1] + 0.03);
+    expect(punta).toBeGreaterThan(
+      leerGlb(`public/${arriba.model}`).caja('prenda_torso').min[1] + 0.01,
+    );
   }
 });

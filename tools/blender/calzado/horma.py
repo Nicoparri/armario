@@ -24,6 +24,12 @@ def suavizar(p, sigma, eje=0, cerrada=True):
     return np.moveaxis(np.tensordot(nucleo, p, 1), 0, eje)
 
 
+def alisar(p, sigma):
+    """Como `suavizar`, pero devolviendo lo que se pierde de tamaño: quita ondas y respeta la forma."""
+    liso = suavizar(p, sigma)
+    return liso + suavizar(p - liso, sigma)
+
+
 def cerrar(p):
     """Repite la primera columna al final."""
     return np.concatenate([p, p[:, :1]], 1)
@@ -112,9 +118,13 @@ def tirar(p, puntos, metas, quietos, alcance=0.030, rigidez=0.05):
 FUERA_DEL_CORTE = ("punta", "trasera", "puntera", "lengueta", "collar")
 
 
-def corte(curvas, puntos):
-    """Exterior del corte, de la mediasuela a la boca."""
-    abajo, arriba = _corresponder(suavizar(curvas["mordida"], 1.2), suavizar(curvas["boca"], 1.0), A_LA_BOCA)
+def corte(curvas, puntos, parejas=A_LA_BOCA, collar=(0.125, 0.155), punta=1.25, vuelta=0.0):
+    """Exterior del corte, de la mediasuela a la boca.
+
+    `collar` es dónde acaba el collar, desde el talón; `punta`, cuánto sube la puntera antes de
+    tenderse; y `vuelta`, cuánto se mete hacia dentro el borde acolchado del talón al llegar arriba.
+    """
+    abajo, arriba = _corresponder(suavizar(curvas["mordida"], 1.2), suavizar(curvas["boca"], 1.0), parejas)
     abajo, arriba = suavizar(abajo, 1.2), suavizar(arriba, 1.0)
     fuera = hacia_fuera(abajo)
     hueco = np.linalg.norm(arriba - abajo, axis=1, keepdims=True)
@@ -122,12 +132,13 @@ def corte(curvas, puntos):
     al_salir = fuera * (0.10 + 0.05 * delante) + [0, 0, 1]
     llano = (arriba - abajo) * [1, 1, 0]
     llano /= np.maximum(np.linalg.norm(llano, axis=1, keepdims=True), 1e-6)
-    collar = 1 - escalon(arriba[:, :1], 0.125, 0.155)
-    al_llegar = llano * (1 - 0.7 * collar) + [0, 0, 1] * (0.45 + 0.55 * collar)
+    collar = 1 - escalon(arriba[:, :1], *collar)
+    talon = vuelta * (1 - escalon(arriba[:, :1], 0.030, 0.065))
+    al_llegar = llano * (1 - 0.7 * collar * (1 - talon)) + [0, 0, 1] * (0.45 + 0.55 * collar) * (1 - 0.75 * talon)
     al_llegar /= np.linalg.norm(al_llegar, axis=1, keepdims=True)
     v = np.linspace(0, 1, FILAS)[:, None, None]
     h = [2 * v**3 - 3 * v**2 + 1, v**3 - 2 * v**2 + v, 3 * v**2 - 2 * v**3, v**3 - v**2]
-    p = h[0] * abajo + h[1] * al_salir * hueco * (1 + 0.25 * delante) + h[2] * arriba + h[3] * al_llegar * hueco
+    p = h[0] * abajo + h[1] * al_salir * hueco * (1 + (punta - 1) * delante) + h[2] * arriba + h[3] * al_llegar * hueco
 
     metas = np.array([x for n, x in puntos.items() if not n.startswith(FUERA_DEL_CORTE)])
     quietos = np.r_[p[0, ::3], p[-1, ::3]]
@@ -156,6 +167,37 @@ def mediasuela(curvas, borde):
     return np.array([
         borde + (suela - borde) * [avance, avance, baja] + panza * abomba for avance, baja, abomba in PERFIL
     ])
+
+
+LABIO = [(-1.4, 0.2), (0.1, 0.8), (1.2, 1.0), (2.1, 0.7), (2.6, -0.1)]  # milímetros hacia fuera y hacia arriba
+PARED = (0.08, 0.30, 0.55, 0.80, 0.94, 1.0)
+
+
+def cazoleta(curvas, borde):
+    """Suela de una pieza que abraza el corte: un labio que lo tapa por abajo y la pared hasta el suelo."""
+    _, suela = _corresponder(suavizar(curvas["mordida"], 1.2), suavizar(curvas["suela"], 0.7), A_LA_SUELA)
+    fuera, suela = suavizar(hacia_fuera(borde), 1.5), suavizar(suela, 1.2)
+    fuera /= np.linalg.norm(fuera, axis=1, keepdims=True)
+    filas = [borde + fuera * a / 1000 + [0, 0, b / 1000] for a, b in LABIO]
+    # En las fotos, abajo la suela se ve casi de canto: lo que se separa del corte se limita a lo que es posible.
+    vuela = np.clip(((suela - borde) * fuera).sum(1), 0.0015, 0.0042)
+    pie = borde + fuera * suavizar(vuela, 4)[:, None]
+    pie[:, 2] = np.maximum(suela[:, 2], 0)
+    for t in PARED:
+        fila = filas[len(LABIO) - 1] * (1 - t) + pie * t
+        filas.append(fila + fuera * (0.0007 * np.sin(np.pi * t) - 0.0010 * escalon(t, 0.84, 1.0)))
+    return np.array(filas)
+
+
+def piso(borde):
+    """Cara de abajo de una suela lisa, del canto redondeado hacia el centro."""
+    fuera = suavizar(hacia_fuera(borde), 1.5)
+    u = np.clip(borde[:, 0], 0.04, 0.25)
+    filas = [borde, borde - fuera * 0.0012 - [0, 0, 0.0009], borde - fuera * 0.0035 - [0, 0, 0.0013]]
+    lados = (borde[: COLUMNAS // 2 + 1], borde[: COLUMNAS // 2 - 1 : -1])
+    altura = np.mean([np.interp(u, p[:, 0], p[:, 2]) for p in lados], 0) - 0.0013
+    eje = np.c_[u, np.full(COLUMNAS, 0.002), altura]
+    return np.array(filas + [filas[-1] * (1 - t) + eje * t for t in (0.35, 0.7, 1.0)])
 
 
 # --- Piezas que no salen en la textura de las fotos ---
@@ -248,9 +290,9 @@ def canto(corte_, columnas, plantilla):
     return np.array(filas)[:, columnas]
 
 
-def plantilla(borde, altura):
+def plantilla(borde, altura, metida=0.004):
     """Suelo interior, un poco metido bajo el forro."""
-    p = borde[::2] - hacia_fuera(borde)[::2] * 0.004
+    p = borde[::2] - hacia_fuera(borde)[::2] * metida
     eje = np.c_[np.clip(p[:, 0], 0.045, 0.24), np.full(len(p), 0.003)]
     filas = [np.c_[p[:, :2] + (eje - p[:, :2]) * t, np.full(len(p), altura)] for t in (0, 0.5, 1)]
     return np.array(filas)

@@ -40,13 +40,17 @@ def _hoja(carpeta, nombre, vistas, por_fila):
     ruta.unlink()
 
 
-def _junto_a_la_foto(carpeta, zapatillas, vistas, fotos, al_maniqui):
+def _junto_a_la_foto(carpeta, zapatillas, vistas, fotos, modelo):
     """Las dos zapatillas colocadas como en cada foto, al lado de la foto."""
+    al_maniqui = modelo.ASIENTO.al_maniqui
     origen = al_maniqui(np.zeros((1, 3)))[0]
     ejes = (al_maniqui(np.eye(3)) - origen).T
     derecha, ruta = zapatillas["calzado_der"], carpeta / "_foto.png"
-    for foto, (una, otra) in enumerate((("exterior", "interior"), ("frente", "talon"))):
-        a, b = vistas[una], vistas[otra]
+    for foto, (desde, hasta) in enumerate(modelo.FRANJAS):
+        a, b = (
+            next(vistas[n] for n, donde in modelo.TOMA.vistas.items() if donde == (foto, reflejada))
+            for reflejada in (False, True)
+        )
         mundo = ejes @ a.giro.T
         # La izquierda no se mueve; la derecha va donde estaba respecto a ella en la foto.
         lleva = mundo @ b.giro @ ejes.T
@@ -58,15 +62,15 @@ def _junto_a_la_foto(carpeta, zapatillas, vistas, fotos, al_maniqui):
         camara.translation = (ejes @ a.posicion + origen).tolist()
         alto, ancho = fotos[foto].shape[:2]
         revision._disparar(ruta, camara, a.focal / alto, (ancho // 2, alto // 2))
-        modelo = leer(ruta)
+        rehecha = leer(ruta)
         original = fotos[foto].reshape(alto // 2, 2, ancho // 2, 2, 3).mean((1, 3))
-        franja = np.s_[int(alto * 0.1) : int(alto * 0.42)]
-        guardar(np.concatenate([original[franja], modelo[franja]], 1), carpeta / f"foto-{foto + 1}.png")
+        franja = np.s_[int(alto * desde / 2) : int(alto * hasta / 2)]
+        guardar(np.concatenate([original[franja], rehecha[franja]], 1), carpeta / f"foto-{foto + 1}.png")
     ruta.unlink()
     derecha.matrix_world = Matrix.Identity(4)
 
 
-def todo(carpeta, ruta, maniqui, vistas, fotos, al_maniqui):
+def todo(carpeta, ruta, maniqui, vistas, fotos, modelo):
     carpeta.mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     zapatillas = importar(ruta)
@@ -74,11 +78,11 @@ def todo(carpeta, ruta, maniqui, vistas, fotos, al_maniqui):
     for luz in (o for o in bpy.data.objects if o.type == "LIGHT"):
         luz.location.z = 1.3
         luz.rotation_euler = (Vector((0, -0.05, 0.05)) - luz.location).to_track_quat("-Z", "Y").to_euler()
-    _junto_a_la_foto(carpeta, zapatillas, vistas, fotos, al_maniqui)
+    _junto_a_la_foto(carpeta, zapatillas, vistas, fotos, modelo)
 
     derecha = zapatillas["calzado_der"]
     derecha.hide_render = True
-    centro, uno = (0.128, -0.065, 0.045), (1000, 660)
+    centro, uno = (modelo.ASIENTO.eje, -0.065, 0.045), (1000, 660)
     _hoja(carpeta, "sola", [
         (90, 8, centro, 0.21, uno), (-90, 8, centro, 0.21, uno), (0, 12, centro, 0.21, uno),
         (180, 12, centro, 0.21, uno), (45, 28, centro, 0.24, uno), (135, 28, centro, 0.24, uno),

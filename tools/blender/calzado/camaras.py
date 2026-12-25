@@ -5,25 +5,14 @@ el lado exterior y `z` hacia arriba, en metros. La derecha es la misma reflejada
 vistas de las dos fotos miran la misma forma.
 """
 
+from dataclasses import dataclass
+
 import numpy as np
 
-LARGO = 0.299
-FOCAL = 2795.0  # la de la cámara, en píxeles; se corrige un poco al ajustar
-VISTAS = {  # foto y ¿es la zapatilla derecha?
-    "exterior": (0, False),
-    "interior": (0, True),
-    "frente": (1, False),
-    "talon": (1, True),
-}
-# Por foto: inclinación, ladeo y altura de la cámara. Por zapatilla: sitio y giro en el suelo.
-PARTIDA = [
-    0.70, 0, 0.36, 0.87, 0, 0.5,
-    0.16, 0.42, np.pi, 0.12, 0.62, np.pi, 0.08, 0.28, -np.pi / 2, -0.13, 0.2, np.pi / 2,
-]  # fmt: skip
 N = 96  # puntos de cada curva: el 0 en el talón, por el lado exterior hasta la punta y vuelta
 
 
-def _lazo(puntos):
+def lazo(puntos):
     """Curva cerrada y simétrica por unos puntos (u, w, z) en milímetros, repartidos por igual."""
     ext = np.array(puntos, float) / 1000
     lazo = np.concatenate([ext, ext[-2:0:-1] * [1, -1, 1], ext[:1]])
@@ -31,20 +20,19 @@ def _lazo(puntos):
     return np.stack([np.interp(np.arange(N) / N * s[-1], s, eje) for eje in lazo.T], 1)
 
 
-CURVAS = {
-    "mordida": _lazo([
-        (6, 0, 58), (12, 15, 55), (30, 27, 50), (70, 38, 42), (140, 46, 36), (205, 53, 29),
-        (250, 43, 33), (275, 28, 39), (287, 12, 41), (290, 0, 41),
-    ]),
-    "suela": _lazo([
-        (1, 0, 28), (6, 25, 20), (40, 42, 9), (90, 42, 5), (145, 48, 5), (205, 59, 5),
-        (250, 45, 12), (280, 26, 24), (290, 12, 28), (293, 0, 28),
-    ]),
-    "boca": _lazo([
-        (25, 0, 105), (30, 13, 107), (53, 27, 99), (78, 35, 96), (106, 36, 108), (126, 29, 112),
-        (141, 23, 104), (165, 20, 88), (185, 17, 76), (205, 14, 67), (222, 9, 61), (226, 0, 60),
-    ]),
-}
+@dataclass(frozen=True)
+class Toma:
+    """Lo que se sabe de un par de fotos y de su zapatilla antes de ajustar nada."""
+
+    largo: float  # de la zapatilla, en metros
+    focal: float  # la de la cámara, en píxeles; se corrige un poco al ajustar
+    vistas: dict  # de cada una, su foto y si es la zapatilla derecha
+    # Por foto: inclinación, ladeo y altura de la cámara. Por zapatilla: sitio y giro en el suelo.
+    partida: list
+    curvas: dict  # las tres de partida, hechas con `lazo`
+    margen_focal: float = 0.05  # lo que puede corregirse la focal, en miles de píxeles
+    apoyo: float = 0.07  # a cada lado del centro, lo que la suela toca el suelo
+    margen: float = 0.03  # lo que puntos y curvas pueden apartarse de su partida, en metros
 
 
 class Vista:
@@ -77,11 +65,11 @@ class Vista:
         return j @ self.giro
 
 
-def _vistas(parametros, centro):
+def _vistas(parametros, centro, toma):
     camaras, zapatillas = parametros[1:7].reshape(2, 3), parametros[7:].reshape(4, 3)
     return [
         Vista(camaras[foto], z, parametros[0] * 1000, derecha, centro)
-        for z, (foto, derecha) in zip(zapatillas, VISTAS.values())
+        for z, (foto, derecha) in zip(zapatillas, toma.vistas.values())
     ]
 
 
@@ -97,19 +85,19 @@ def _segmento(proyectada, xy, lado):
     return tramos[cerca], h[np.arange(len(xy)), cerca], n
 
 
-def repartir(marcas, centro, camaras, x):
+def repartir(marcas, centro, toma, camaras, x):
     """Las vistas, los puntos y las curvas de una solución de `ajustar`."""
     n = len(marcas["puntos"])
     return (
-        dict(zip(VISTAS, _vistas(np.asarray(camaras), centro))),
+        dict(zip(toma.vistas, _vistas(np.asarray(camaras), centro, toma))),
         dict(zip(marcas["puntos"], np.asarray(x)[:n])),
-        dict(zip(CURVAS, np.asarray(x)[n:].reshape(-1, N, 3))),
+        dict(zip(toma.curvas, np.asarray(x)[n:].reshape(-1, N, 3))),
     )
 
 
-def _observar(marcas, vistas, x, desde, con_curvas):
+def _observar(marcas, orden, vistas, x, desde, con_curvas):
     """Lo marcado en las fotos: vista, dos puntos con su fracción, píxel y peso de cada dirección."""
-    orden, partes = list(VISTAS), []
+    partes = []
     for i, por_vista in enumerate(marcas["puntos"].values()):
         for vista, xy in por_vista.items():
             partes.append(([orden.index(vista)], [i], [i], [0.0], [xy], [np.eye(2) / 5]))
@@ -122,7 +110,7 @@ def _observar(marcas, vistas, x, desde, con_curvas):
     return [np.concatenate(columna) for columna in zip(*partes)]
 
 
-def _ecuaciones(q, x, centro, observado, holgura):
+def _ecuaciones(q, x, proyectar, observado, holgura):
     """Ecuaciones normales de las marcas y el error de cada una, en píxeles."""
     quien, i, j, h, objetivo, pesos = observado
     p = x[i] * (1 - h)[:, None] + x[j] * h[:, None]
@@ -133,11 +121,11 @@ def _ecuaciones(q, x, centro, observado, holgura):
             e[quien == v] = vista.proyectar(p[quien == v])[0]
         return e - objetivo
 
-    vistas = _vistas(q, centro)
+    vistas = proyectar(q)
     e, dp = error(vistas), np.empty((len(p), 2, 3))
     for v, vista in enumerate(vistas):
         dp[quien == v] = vista.derivada(p[quien == v])
-    dq = np.stack([(error(_vistas(q + d, centro)) - e) / 1e-6 for d in np.eye(len(q)) * 1e-6], 2)
+    dq = np.stack([(error(proyectar(q + d)) - e) / 1e-6 for d in np.eye(len(q)) * 1e-6], 2)
     suelto = 1 / np.sqrt(1 + (np.linalg.norm(e, axis=1) / holgura) ** 2)
     w = pesos * np.sqrt(suelto)[:, None, None]
     # Cada marca solo depende de las cámaras y de sus dos puntos: se suma nada más que ese trozo.
@@ -150,11 +138,11 @@ def _ecuaciones(q, x, centro, observado, holgura):
     return a, g, e
 
 
-def _previo(nombres, desde, camaras, total):
+def _previo(nombres, desde, camaras, total, toma):
     """Lo que se sabe sin las fotos: cuánto se sujeta cada incógnita a su partida y cuáles son iguales entre sí."""
-    s = np.r_[0.05, np.tile([0.3, 0.05, 0.2], 2), np.full(camaras - 7, 0.5)]
-    rigidez = np.full(((total - camaras) // 3, 3), 1 / 0.03**2)
-    rigidez[desde["suela"] + np.flatnonzero(np.abs(CURVAS["suela"][:, 0] - 0.14) < 0.07), 2] = 1 / 0.0015**2
+    s = np.r_[toma.margen_focal, np.tile([0.3, 0.05, 0.2], 2), np.full(camaras - 7, 0.5)]
+    rigidez = np.full(((total - camaras) // 3, 3), 1 / toma.margen**2)
+    rigidez[desde["suela"] + np.flatnonzero(np.abs(toma.curvas["suela"][:, 0] - 0.14) < toma.apoyo), 2] = 1 / 0.0015**2
     rigidez[[nombres.index("punta"), nombres.index("trasera")], 0] = 1 / 0.0005**2
     partida, iguales = np.diag(np.r_[1 / s**2, rigidez.ravel()]), np.zeros((total, total))
     vuelta = np.roll(np.eye(N), 1, 1) + np.roll(np.eye(N), -1, 1) - 2 * np.eye(N)
@@ -177,24 +165,25 @@ def _previo(nombres, desde, camaras, total):
     return partida, iguales
 
 
-def ajustar(marcas, centro, pasos=60):
+def ajustar(marcas, centro, toma, pasos=60):
     """Mínimos cuadrados de todo a la vez. Devuelve las cámaras, los puntos 3D y el error medio de cada vista."""
     nombres = list(marcas["puntos"])
-    desde = {c: len(nombres) + i * N for i, c in enumerate(CURVAS)}
-    x = np.concatenate([np.array([marcas["aprox"][n] for n in nombres]) / 1000, *CURVAS.values()])
-    z = np.r_[FOCAL / 1000, PARTIDA, x.ravel()]
+    desde = {c: len(nombres) + i * N for i, c in enumerate(toma.curvas)}
+    x = np.concatenate([np.array([marcas["aprox"][n] for n in nombres]) / 1000, *toma.curvas.values()])
+    z = np.r_[toma.focal / 1000, toma.partida, x.ravel()]
     camaras, z0 = z.size - x.size, z.copy()
-    for extremo, u in (("punta", LARGO), ("trasera", 0)):
+    for extremo, u in (("punta", toma.largo), ("trasera", 0)):
         z0[camaras + 3 * nombres.index(extremo)] = u
-    partida, iguales = _previo(nombres, desde, camaras, z.size)
+    partida, iguales = _previo(nombres, desde, camaras, z.size, toma)
+    orden, proyectar = list(toma.vistas), lambda q: _vistas(q, centro, toma)
     for paso in range(pasos):
         q, x = z[:camaras], z[camaras:].reshape(-1, 3)
         # Las curvas entran cuando los puntos ya han colocado las cámaras.
-        observado = _observar(marcas, _vistas(q, centro), x, desde, paso >= 15)
-        a, g, e = _ecuaciones(q, x, centro, observado, 60 if paso < 15 else 15)
+        observado = _observar(marcas, orden, proyectar(q), x, desde, paso >= 15)
+        a, g, e = _ecuaciones(q, x, proyectar, observado, 60 if paso < 15 else 15)
         cambio = -np.linalg.solve(a + partida + iguales, g + partida @ (z - z0) + iguales @ z)
         z = z + cambio
         if paso > 20 and np.abs(cambio).max() < 2e-5:
             break
-    por_vista = {n: float(np.linalg.norm(e[observado[0] == v], axis=1).mean()) for v, n in enumerate(VISTAS)}
+    por_vista = {n: float(np.linalg.norm(e[observado[0] == v], axis=1).mean()) for v, n in enumerate(orden)}
     return z[:camaras], z[camaras:].reshape(-1, 3), por_vista

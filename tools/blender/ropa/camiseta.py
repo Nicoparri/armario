@@ -138,7 +138,7 @@ def escala(_, p):
 
 def asentar(cosida, tela):
     """Atrae el cuello hacia la nuca: el punto de verdad cede y ahí no queda tieso en el aire."""
-    plano, panel = cosida.por_vertice()
+    plano = cosida.por_vertice()[0]
     nuca = np.unique(cosida.caras[cosida.panel == "detras"])
     nuca = nuca[(np.abs(plano[nuca, 0]) < 0.11) & (plano[nuca, 1] > -0.06)]
 
@@ -162,7 +162,8 @@ def simular(lineas, probador, paso=0.009):
     tela = Tela(medio, pasar_a(medio, grueso, tela.x), TEJIDO, probador.campo, escala, rigidez)
     ligar = asentar(medio, tela)
     tela.simular(300, 0.0008, freno=15, presion=(CINE, CINE), ligar=ligar)
-    pesos = probador.bajar_brazos(tela, freno=4, presion=(CINE, CINE), ligar=ligar)
+    # Va más pegada que una sudadera: con el bajo más suelto, el pantalón asomaría por el centro al adelantar un pie.
+    pesos = probador.bajar_brazos(tela, cruce=0.06, freno=4, presion=(CINE, CINE), ligar=ligar)
     tela.simular(800, 0.0012, freno=2, presion=(CINE, CINE), ligar=ligar)
     fino = patron(lineas, paso)
     tela = Tela(fino, pasar_a(fino, medio, tela.x), TEJIDO, probador.campo, escala, rigidez)

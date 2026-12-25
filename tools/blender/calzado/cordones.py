@@ -18,40 +18,46 @@ FILAS_L, MEDIA_L = 31, 11  # filas de abajo arriba; columnas a cada lado del cen
 ARRIBA = 74  # grados hasta el borde de arriba
 
 
-def _distancia(arbol, direcciones, desde_fuera):
+def _distancia(arbol, direcciones, desde_fuera, centro=CENTRO):
     """Distancia del centro a una superficie en cada dirección (infinito si no la hay)."""
     r = np.full(direcciones.shape[:2], np.inf)
     for i, j in np.ndindex(r.shape):
         d = Vector(direcciones[i, j])
         if desde_fuera:
-            sitio = arbol.ray_cast(Vector(CENTRO) + d * 0.3, -d)[0]
+            sitio = arbol.ray_cast(Vector(centro) + d * 0.3, -d)[0]
         else:
-            sitio = arbol.ray_cast(Vector(CENTRO), d)[0]
+            sitio = arbol.ray_cast(Vector(centro), d)[0]
         if sitio is not None:
-            r[i, j] = (sitio - Vector(CENTRO)).length
+            r[i, j] = (sitio - Vector(centro)).length
     return r
 
 
-def lengueta(pie, corte):
-    """Rejillas de fuera y de dentro."""
+ANCHOS = ([10, 15, 21, 27, 28, 27], [10, 18, 27, 36, 35, 32])  # grados a cada lado, de abajo arriba
+
+
+def lengueta(pie, corte, desde=3, hasta=ARRIBA, anchos=ANCHOS, centro=CENTRO, esquinas=-4, grueso=0.0062):
+    """Rejillas de fuera y de dentro. `desde` y `hasta` son los grados de sus dos extremos.
+
+    `esquinas` son los que suben (o bajan) las del borde de arriba respecto a su centro.
+    """
     t, s = np.linspace(0, 1, FILAS_L), np.linspace(1, -1, 2 * MEDIA_L + 1)
-    alto = np.radians(3 + (ARRIBA - 3) * t[:, None] - 4 * np.abs(s) ** 6 * escalon(t[:, None], 0.75, 1))
+    alto = np.radians(desde + (hasta - desde) * t[:, None] + esquinas * np.abs(s) ** (6 if esquinas < 0 else 2) * escalon(t[:, None], 0.75, 1))
     paradas = [0, 0.15, 0.35, 0.6, 0.8, 1]
-    exterior, interior = (np.interp(t, paradas, g) for g in ([10, 15, 21, 27, 28, 27], [10, 18, 27, 36, 35, 32]))
+    exterior, interior = (np.interp(t, paradas, g) for g in anchos)
     lado = np.radians(np.where(s > 0, exterior[:, None], interior[:, None])) * s
     d = np.stack([np.cos(lado) * np.cos(alto), np.sin(lado), np.cos(lado) * np.sin(alto)], -1)
-    piel = _distancia(pie, d, True)
+    piel = _distancia(pie, d, True, centro)
     for _ in range(2):  # suave, pero sin meterse nunca en el pie
         piel = np.maximum(piel, suavizar(suavizar(piel, 1.2, 0, cerrada=False), 1.0, 1, cerrada=False))
-    tope = _distancia(corte, d, False) - 0.0012
+    tope = _distancia(corte, d, False, centro) - 0.0012
     canto = escalon(np.maximum(np.abs(s) * np.ones_like(t[:, None]), t[:, None]), 0.90, 1.0)
     dentro = piel + 0.0013
-    fuera = piel + 0.0062 - 0.0026 * canto
+    fuera = piel + grueso - 0.0026 * canto
     for _ in range(3):
         fuera = np.minimum(fuera, tope)
         fuera = suavizar(suavizar(fuera, 0.8, 0, cerrada=False), 0.8, 1, cerrada=False)
     fuera = np.maximum(np.minimum(fuera, tope), dentro + 0.0004)
-    return CENTRO + d * fuera[..., None], CENTRO + d * dentro[..., None]
+    return centro + d * fuera[..., None], centro + d * dentro[..., None]
 
 
 def contorno(p):
@@ -62,7 +68,7 @@ def contorno(p):
 # --- Cintas ---
 
 
-def _repartir(puntos, paso):
+def repartir(puntos, paso):
     """Curva suave por unos puntos (Catmull-Rom), muestreada a pasos iguales."""
     p = np.asarray(puntos, float)
     p = np.r_[[2 * p[0] - p[1]], p, [2 * p[-1] - p[-2]]]
@@ -79,7 +85,7 @@ def _repartir(puntos, paso):
 
 def cinta(centro, ancho, lados, paso=0.0025):
     """Cinta plana con grueso: rejilla (longitud, contorno). `lados` es la dirección del ancho en cada punto."""
-    eje = _repartir(np.c_[centro, lados], paso)
+    eje = repartir(np.c_[centro, lados], paso)
     eje, lado = eje[:, :3], eje[:, 3:]
     tangente = np.gradient(eje, axis=0)
     tangente /= np.linalg.norm(tangente, axis=1, keepdims=True)
@@ -123,19 +129,26 @@ def tubo(eje, normal, radio=RADIO, aplastado=0.78, lados=6, punta=False):
     )
 
 
-def cordon(puntos, arbol, punta=False, paso=0.0038):
-    eje = suavizar(_repartir(puntos, paso), 0.8, cerrada=False)
+def cordon(puntos, arbol, punta=False, paso=0.0038, **forma):
+    eje = suavizar(repartir(puntos, paso), 0.8, cerrada=False)
     normal = np.array([arbol.find_nearest(Vector(p))[1] for p in eje])
-    return tubo(eje, normal, punta=punta)
+    return tubo(eje, normal, punta=punta, **forma)
 
 
 # --- Todo lo que va por encima, trazado sobre las fotos ---
 
 
-def _calcar(trazo, vistas, arbol):
+def _lo_mas_cerca(arbol, desde, rayo, roce):
+    """Punto de la superficie más cercano a un rayo que pasa rozándola."""
+    cerca = min((arbol.find_nearest(desde + rayo * d) for d in np.arange(0.15, 0.9, 0.002)), key=lambda r: r[3])
+    return cerca[:2] if cerca[3] < roce else (None, None)
+
+
+def calcar(trazo, vistas, arbol, roce=0):
     """Puntos 3D de un trazo hecho sobre las fotos.
 
     Cada punto es (x, y, alto): el píxel y a cuántos milímetros de la superficie queda.
+    Con `roce`, los que caen fuera de la silueta por menos de esos metros van a su borde.
     """
     puntos = []
     for vista, marcas in trazo.items():
@@ -143,8 +156,10 @@ def _calcar(trazo, vistas, arbol):
         for x, y, alto in marcas:
             rayo = Vector(camara.giro.T @ np.r_[(np.array([x, y]) - camara.centro) / camara.focal, 1]).normalized()
             sitio, normal, _, _ = arbol.ray_cast(Vector(camara.posicion), rayo)
+            if sitio is None and roce:
+                sitio, normal = _lo_mas_cerca(arbol, Vector(camara.posicion), rayo, roce)
             if sitio is None:
-                raise ValueError(f"El trazo del cordón se sale de la zapatilla en {vista} ({x}, {y})")
+                raise ValueError(f"El trazo se sale de la zapatilla en {vista} ({x}, {y})")
             # Hacia fuera se va por el propio rayo, para que el punto siga cayendo en su píxel; en los
             # ojales, recto hacia dentro.
             hacia = normal if alto < 0 else -rayo / max(0.45, -rayo.dot(normal))
@@ -175,13 +190,13 @@ def acordonar(marcas, vistas, corte, lengua, tira):
     tramos, entradas = [], []
     for grupo, apoyo in (("bajo_la_tira", debajo), ("sobre_la_tira", encima)):
         for t in marcas[grupo]:
-            puntos = _calcar(t["trazo"], vistas, apoyo)
+            puntos = calcar(t["trazo"], vistas, apoyo)
             tramos.append(cordon(puntos, apoyo, punta=t.get("cabo", False)))
             # Los tramos que acaban bajo el borde de la abertura no tienen ojal.
             altos = [q[2] for marcas_ in t["trazo"].values() for q in marcas_]
             entradas += [puntos[i] for i in (0, -1) if altos[i] == OJAL]
     x, y, alto = marcas["nudo"]
-    centro, abajo, al_lado = _calcar({"frente": [(x, y, alto), (x, y + 30, alto), (x + 30, y, alto)]}, vistas, encima)
+    centro, abajo, al_lado = calcar({"frente": [(x, y, alto), (x, y + 30, alto), (x + 30, y, alto)]}, vistas, encima)
     delante = (abajo - centro) / np.linalg.norm(abajo - centro)
     arriba = np.cross(al_lado - centro, delante)
     arriba *= np.sign(arriba[2]) / np.linalg.norm(arriba)
@@ -194,7 +209,7 @@ METIDA = 0.003  # lo que la cinta del talón se mete en la mediasuela
 
 def tira_de_la_lengueta(marcas, vistas, lengua):
     """Cinta cosida por tres sitios sobre la lengüeta, con un bucle por encima, y los puntos calcados."""
-    subida = _calcar(marcas, vistas, arbol(lengua))
+    subida = calcar(marcas, vistas, arbol(lengua))
     cerca = np.linalg.norm(lengua[:, 3:-3].reshape(-1, 1, 3) - subida, axis=2).argmin(0)
     a_lo_ancho = (lengua[:, 6:] - lengua[:, :-6]).reshape(-1, 3)
     a_lo_ancho /= np.linalg.norm(a_lo_ancho, axis=1, keepdims=True)

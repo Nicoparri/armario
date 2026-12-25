@@ -48,6 +48,80 @@
     "addedIn": "1.0.0"
   },
   {
+    "id": "sudadera-silbon-capucha",
+    "name": "Sudadera Silbon con capucha",
+    "category": "sudadera",
+    "colors": [
+      "verde",
+      "gris"
+    ],
+    "seasons": [
+      "otono",
+      "invierno",
+      "primavera"
+    ],
+    "occasions": [
+      "casual",
+      "casa"
+    ],
+    "model": "models/prendas/sudadera-silbon-capucha.glb",
+    "thumb": "thumbs/sudadera-silbon-capucha.webp",
+    "hides": [
+      "brazo_izq",
+      "brazo_der"
+    ],
+    "addedIn": "1.2.0"
+  },
+  {
+    "id": "sudadera-media-cremallera-negra",
+    "name": "Sudadera negra con media cremallera",
+    "category": "sudadera",
+    "colors": [
+      "negro"
+    ],
+    "seasons": [
+      "otono",
+      "invierno",
+      "primavera"
+    ],
+    "occasions": [
+      "casual",
+      "trabajo"
+    ],
+    "model": "models/prendas/sudadera-media-cremallera-negra.glb",
+    "thumb": "thumbs/sudadera-media-cremallera-negra.webp",
+    "hides": [
+      "brazo_izq",
+      "brazo_der"
+    ],
+    "addedIn": "1.2.0"
+  },
+  {
+    "id": "sudadera-rugby-am1976",
+    "name": "Sudadera de rugby AM1976",
+    "category": "sudadera",
+    "colors": [
+      "azul",
+      "beige",
+      "verde"
+    ],
+    "seasons": [
+      "otono",
+      "invierno",
+      "primavera"
+    ],
+    "occasions": [
+      "casual"
+    ],
+    "model": "models/prendas/sudadera-rugby-am1976.glb",
+    "thumb": "thumbs/sudadera-rugby-am1976.webp",
+    "hides": [
+      "brazo_izq",
+      "brazo_der"
+    ],
+    "addedIn": "1.2.0"
+  },
+  {
     "id": "pantalon-nike-just-do-it",
     "name": "Pantalón Nike Just Do It",
     "category": "pantalon",
@@ -75,6 +149,83 @@
     "addedIn": "1.0.0"
   },
   {
+    "id": "pantalon-chino-azul-marino",
+    "name": "Pantalón chino azul marino",
+    "category": "pantalon",
+    "colors": [
+      "azul"
+    ],
+    "seasons": [
+      "primavera",
+      "verano",
+      "otono",
+      "invierno"
+    ],
+    "occasions": [
+      "casual",
+      "trabajo"
+    ],
+    "model": "models/prendas/pantalon-chino-azul-marino.glb",
+    "thumb": "thumbs/pantalon-chino-azul-marino.webp",
+    "hides": [
+      "cadera",
+      "muslo_izq",
+      "muslo_der"
+    ],
+    "addedIn": "1.2.0"
+  },
+  {
+    "id": "pantalon-chino-beige",
+    "name": "Pantalón chino beige",
+    "category": "pantalon",
+    "colors": [
+      "beige"
+    ],
+    "seasons": [
+      "primavera",
+      "verano",
+      "otono"
+    ],
+    "occasions": [
+      "casual",
+      "trabajo"
+    ],
+    "model": "models/prendas/pantalon-chino-beige.glb",
+    "thumb": "thumbs/pantalon-chino-beige.webp",
+    "hides": [
+      "cadera",
+      "muslo_izq",
+      "muslo_der"
+    ],
+    "addedIn": "1.2.0"
+  },
+  {
+    "id": "pantalon-punto-beige",
+    "name": "Pantalón de punto beige",
+    "category": "pantalon",
+    "colors": [
+      "beige",
+      "marron"
+    ],
+    "seasons": [
+      "otono",
+      "invierno",
+      "primavera"
+    ],
+    "occasions": [
+      "casual",
+      "casa"
+    ],
+    "model": "models/prendas/pantalon-punto-beige.glb",
+    "thumb": "thumbs/pantalon-punto-beige.webp",
+    "hides": [
+      "cadera",
+      "muslo_izq",
+      "muslo_der"
+    ],
+    "addedIn": "1.2.0"
+  },
+  {
     "id": "zapatillas-adidas-lightstrike",
     "name": "Zapatillas Adidas Lightstrike",
     "category": "zapatillas",
@@ -97,5 +248,50 @@
     "thumb": "thumbs/zapatillas-adidas-lightstrike.webp",
     "hides": [],
     "addedIn": "1.0.0"
+  },
+  {
+    "id": "zapatillas-adidas-spezial",
+    "name": "Zapatillas Adidas Spezial",
+    "category": "zapatillas",
+    "colors": [
+      "gris",
+      "beige"
+    ],
+    "seasons": [
+      "primavera",
+      "verano",
+      "otono",
+      "invierno"
+    ],
+    "occasions": [
+      "casual"
+    ],
+    "model": "models/prendas/zapatillas-adidas-spezial.glb",
+    "thumb": "thumbs/zapatillas-adidas-spezial.webp",
+    "hides": [],
+    "addedIn": "1.2.0"
+  },
+  {
+    "id": "zapatillas-nike-court-vision",
+    "name": "Zapatillas Nike Court Vision",
+    "category": "zapatillas",
+    "colors": [
+      "blanco",
+      "azul",
+      "marron"
+    ],
+    "seasons": [
+      "primavera",
+      "verano",
+      "otono",
+      "invierno"
+    ],
+    "occasions": [
+      "casual"
+    ],
+    "model": "models/prendas/zapatillas-nike-court-vision.glb",
+    "thumb": "thumbs/zapatillas-nike-court-vision.webp",
+    "hides": [],
+    "addedIn": "1.2.0"
   }
 ]

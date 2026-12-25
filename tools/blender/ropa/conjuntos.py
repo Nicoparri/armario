@@ -18,9 +18,10 @@ sys.path.insert(0, str(RAIZ / "tools/blender"))
 from ropa.colision import importar, malla_de  # noqa: E402
 
 INFERIOR = ("pantalon", "pantalon_corto", "falda")
+CALZADO = ("zapatillas", "zapatos", "botas", "sandalias")
 JUNTAS = (
     (("camiseta", "camisa", "jersey", "sudadera"), INFERIOR),
-    (INFERIOR, ("zapatillas", "zapatos", "botas", "sandalias")),
+    (INFERIOR, CALZADO),
 )
 
 
